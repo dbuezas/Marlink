@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <new>
 
 #include "../Configuration.h"
 #include "../core/generated/page.hpp"
@@ -326,9 +325,7 @@ void update(Request &request) {
 
 void sendFile(Request &request, const std::string &path) {
   bool started = false;
-  // Sending from the memory for code takes 40% longer, and here there is RAM to spare: no upload can run now.
-  const std::unique_ptr<char[]> fast(new (std::nothrow) char[sizeof buffer]);
-  const std::string error = card::read(path, fast ? fast.get() : buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
+  const std::string error = card::read(path, buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
     if (!std::exchange(started, true)) {
       sendAhead(request.client);
       request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", total);

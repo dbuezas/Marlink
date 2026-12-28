@@ -93,7 +93,7 @@ It has no connection to Marlin, so it only handles files: no temperatures, no co
 | 3DBenchy, 3.66 MB           | Time  |
 | --------------------------- | ----- |
 | Upload                      | 3 s   |
-| Copy to the network drive   | 5.5 s |
+| Copy to the network drive   | 3.6 s |
 | Read from the network drive | 6 s   |
 
 Measured with a WiFi signal of -70 dBm. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
