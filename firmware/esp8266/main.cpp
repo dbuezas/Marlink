@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <new>
 
 #include "../Configuration.h"
 #include "../core/generated/page.hpp"
@@ -27,6 +28,11 @@
 extern "C" int stopWaveform(uint8_t) { return false; }
 extern "C" bool _stopPWM(uint8_t) { return false; }
 
+// The one of the WiFi library, which the network library hides behind a macro.
+#undef netif_set_down
+extern "C" netif *eagle_lwip_getif(int index);
+extern "C" void netif_set_down(netif *);
+
 namespace {
 
 using marlink::Json;
@@ -40,8 +46,31 @@ WiFiClient dashboards[MAX_DASHBOARDS];
 marlink::State state;
 bool restartWanted = false, filesWanted = false;
 uint32_t losses = 0, lossReason = 0;  // of the WiFi connection, and why the last time
-// The one buffer for whatever moves data: only one request is served at a time.
-alignas(4) char buffer[4096];
+// The one buffer for whatever moves data: only one request is served at a time. It takes what is left of the memory for
+// code, which is of no use for anything else: flash_constants.py keeps it free. Single bytes are slow there, words are not.
+char (&buffer)[4096] = *reinterpret_cast<char (*)[4096]>(0x40107000);
+
+// The library sends in update(), and may let the network work meanwhile. A packet that arrives then would start the library
+// again in the middle of that, and both would free the same memory. So packets wait until it is done. As in ESPHome.
+class Mdns : public esp8266::MDNSImplementation::MDNSResponder {
+ public:
+  void run() {
+    if (!m_pUDPContext) {
+      update();
+      return;
+    }
+    m_pUDPContext->onRx([this] {
+      if (!running) _callProcess();
+    });
+    running = true;
+    update();
+    while (m_pUDPContext && m_pUDPContext->next()) _parseMessage();
+    running = false;
+  }
+
+ private:
+  volatile bool running = false;
+} mdns;
 
 // Files from the dashboard and slicers go to the main folder, whatever folder they come with.
 std::string cardName(std::string name) {
@@ -297,7 +326,9 @@ void update(Request &request) {
 
 void sendFile(Request &request, const std::string &path) {
   bool started = false;
-  const std::string error = card::read(path, buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
+  // Sending from the memory for code takes 40% longer, and here there is RAM to spare: no upload can run now.
+  const std::unique_ptr<char[]> fast(new (std::nothrow) char[sizeof buffer]);
+  const std::string error = card::read(path, fast ? fast.get() : buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
     if (!std::exchange(started, true)) {
       sendAhead(request.client);
       request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", total);
@@ -424,6 +455,11 @@ void startWifi() {
 }
 
 // The library connects again by itself, but not always. A board inside a printer has nobody to unplug it.
+// Nothing may be sent to a router that is gone: the WiFi library has already freed what it needs for that, and crashes.
+void networkDown() {
+  if (netif *station = eagle_lwip_getif(STATION_IF)) netif_set_down(station);
+}
+
 void stayOnline() {
   constexpr uint32_t RETRY_MS = 20000, RESTART_MS = 120000;
   static uint32_t onlineAt = 0, triedAt = 0;
@@ -435,6 +471,7 @@ void stayOnline() {
   if (now - onlineAt > RESTART_MS) ESP.restart();
   if (now - triedAt < RETRY_MS) return;
   triedAt = now;
+  networkDown();
   WiFi.reconnect();  // not disconnect(): that also deletes the password from the flash
 }
 
@@ -448,22 +485,25 @@ void setup() {
   state.machine = "Marlink SD card";
   state.card = state.connected = true;  // the card is only looked at when somebody asks: the printer may need it now
   static const auto onLoss = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &event) {
+    networkDown();
     losses++;
     lossReason = event.reason;
   });
   startWifi();
-  MDNS.begin(CARD_NAME);
-  MDNS.addService("http", "tcp", 80);
-  MDNS.addService("webdav", "tcp", 80);
-  MDNS.addServiceTxt("webdav", "tcp", "path", dav::ROOT);
+  mdns.begin(CARD_NAME);
+  mdns.addService("http", "tcp", 80);
+  mdns.addService("webdav", "tcp", 80);
+  mdns.addServiceTxt("webdav", "tcp", "path", dav::ROOT);
   server.begin();
   server.setNoDelay(true);
 }
 
 void loop() {
   stayOnline();
-  MDNS.update();
-  noIpv6::update(CARD_NAME);
+  if (state.setup || WiFi.status() == WL_CONNECTED) {
+    mdns.run();
+    noIpv6::update(CARD_NAME);
+  }
   if (WiFiClient client = server.accept()) {
     digitalWrite(LED, LOW);
     serve(client);

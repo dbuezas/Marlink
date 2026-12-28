@@ -3,7 +3,7 @@
 # byte of an upload may read a constant.
 Import("env")
 
-IN_FLASH = "*esp8266/*.cpp.o *libESP8266SdFat.a:upcase.cpp.o *libESP8266mDNS.a:"
+IN_FLASH = "*esp8266/*.cpp.o *libESP8266SdFat.a:upcase.cpp.o *libESP8266mDNS.a: *libstdc++.a:"
 
 
 def patch(target, source, env):
@@ -15,6 +15,7 @@ def patch(target, source, env):
     lines = "".join(f"{name}(.rodata .rodata.*)\n    " for name in IN_FLASH.split())
     with open(path, "w") as file:
         file.write(script[:after] + lines + ". = ALIGN(4);\n    " + script[after:])
+        file.write('\nASSERT(_text_end <= 0x40107000, "No room for the buffer of main.cpp behind the code in RAM")\n')
 
 
 env.AddPostAction("$BUILD_DIR/ld/local.eagle.app.v6.common.ld", patch)
