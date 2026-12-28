@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "generated/protocol.hpp"
+#include "text_upload.hpp"
 #include "upload.hpp"
 
 namespace marlink {
@@ -36,7 +37,7 @@ class Marlink : private Upload::Port {
   // always comes in the end.
   void startUpload(std::string_view name, uint32_t size, bool print, Packing packing);
   void cancelUpload(std::string_view reason);
-  Upload &upload() { return upload_; }
+  Upload &upload() { return *upload_; }
 
   // The state as everybody sees it.
   State shown() const;
@@ -60,11 +61,17 @@ class Marlink : private Upload::Port {
 
   bool uploading() const { return request_.has_value(); }
   void onLine(std::string_view line);
+  void onAnswer();
   void parseHeaters(std::string_view line);
   void parseFile(std::string_view line);
   void parseIdentity(std::string_view line);
   void send(std::string_view gcode, bool quiet = false);
   void sendNext();
+  void followPrompt(std::string_view line);
+  // Tells Marlin to go on when it waits for the user or for a temperature.
+  void endWait();
+  // Waits for its turn, not sent yet.
+  bool isQueued(std::string_view gcode) const;
   void print(std::string_view path);
   void poll();
   void forgetPrinter();
@@ -83,6 +90,8 @@ class Marlink : private Upload::Port {
   std::string partial_;
   std::deque<Line> queue_;  // front: the line in flight, if inFlight_
   bool inFlight_ = false;
+  bool missedAnswer_ = false;
+  uint32_t cancelledAt_ = uint32_t(-1000);  // when M524 was answered
   uint32_t aliveAt_ = 0;  // last sign that Marlin still works on the line in flight
 
   // When each thing was last heard from Marlin. poll() asks for whatever is too old, so it makes no difference
@@ -99,13 +108,19 @@ class Marlink : private Upload::Port {
     Packing packing;
   };
   std::optional<UploadRequest> request_;
-  Upload upload_{*this};
+  BinaryUpload binaryUpload_{*this};
+  TextUpload textUpload_{*this};
+  Upload *upload_ = &binaryUpload_;  // the one that fits this Marlin
 
   bool identified_ = false, filesWanted_ = false, listing_ = false;
   // M27 says the same while printing and paused. Paused holds until the position moves away from pausedAt_.
   bool pausedAtKnown_ = false;
+  // The question Marlin asks its host now, and which of its buttons is "Continue". -1: none, or already answered.
+  int promptButtons_ = 0;
+  int continueButton_ = -1;
   uint32_t pausedAt_ = 0;
   bool fileAsked_ = false;
+  std::string openedFile_;  // the last one Marlin opened, as it calls it
   // The print's time is counted here. Marlin is asked only about a print that was running before I came: its answer to
   // M31 also covers the message on the printer's screen.
   bool jobKnown_ = false;

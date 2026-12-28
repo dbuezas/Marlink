@@ -1,5 +1,4 @@
-// Writes a file to the printer's SD card with Marlin's binary file transfer (Marlin: feature/binary_stream.h).
-// Never waits: the owner passes in Marlin's lines, file data and the time.
+// Writes a file to the printer's SD card. Never waits: the owner passes in Marlin's lines, file data and the time.
 #pragma once
 #include <cstdint>
 #include <deque>
@@ -35,9 +34,6 @@ struct Packing {
 
 class Upload {
  public:
-  // Unacknowledged packets on the way: Marlin takes in the next ones while it writes to the card.
-  static constexpr size_t WINDOW = 3;
-
   class Port {
    public:
     virtual ~Port() = default;
@@ -53,17 +49,38 @@ class Upload {
   };
 
   explicit Upload(Port &port) : port_(port) {}
+  virtual ~Upload() = default;
 
-  void start(std::string_view name, Packing packing, uint32_t now);
-  void add(Block *block);  // the upload owns it until release()
-  void finish() { finished_ = true; }
-  void cancel(std::string_view reason);
+  virtual void start(std::string_view name, Packing packing, uint32_t now) = 0;
+  virtual void add(Block *block) = 0;  // the upload owns it until release()
+  virtual void finish() = 0;           // that was the whole file
+  virtual void cancel(std::string_view reason) = 0;
 
-  bool active() const { return phase_ != Phase::idle; }
-  uint32_t acknowledged() const { return acknowledged_; }
+  virtual bool active() const = 0;
+  virtual uint32_t acknowledged() const = 0;  // bytes of the file that Marlin has
 
-  void onLine(std::string_view line);
-  void tick(uint32_t now);
+  virtual void onLine(std::string_view line) = 0;
+  virtual void tick(uint32_t now) = 0;
+
+ protected:
+  Port &port_;
+};
+
+// With Marlin's binary file transfer (Marlin: feature/binary_stream.h).
+class BinaryUpload : public Upload {
+ public:
+  // Unacknowledged packets on the way: Marlin takes in the next ones while it writes to the card.
+  static constexpr size_t WINDOW = 3;
+
+  using Upload::Upload;
+  void start(std::string_view name, Packing packing, uint32_t now) override;
+  void add(Block *block) override;
+  void finish() override { finished_ = true; }
+  void cancel(std::string_view reason) override;
+  bool active() const override { return phase_ != Phase::idle; }
+  uint32_t acknowledged() const override { return acknowledged_; }
+  void onLine(std::string_view line) override;
+  void tick(uint32_t now) override;
 
  private:
   // The order of a good upload, then the clean-up after a failure, which ends with leave too.
@@ -85,7 +102,6 @@ class Upload {
   void releaseAll();
   bool cleaningUp() const { return phase_ >= Phase::drain; }
 
-  Port &port_;
   Phase phase_ = Phase::idle;
   std::string name_, error_, reason_;  // reason_: Marlin's last "echo:", which explains a failure
   Packing packing_;

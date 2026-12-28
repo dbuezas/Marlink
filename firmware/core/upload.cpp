@@ -68,7 +68,7 @@ size_t frame(uint8_t *packet, uint8_t type, uint8_t sync, size_t size) {
 
 }  // namespace
 
-void Upload::start(std::string_view name, Packing packing, uint32_t now) {
+void BinaryUpload::start(std::string_view name, Packing packing, uint32_t now) {
   packing_ = packing;
   now_ = now;
   name_ = name.substr(0, 63);
@@ -81,7 +81,7 @@ void Upload::start(std::string_view name, Packing packing, uint32_t now) {
   enter(Phase::enter);
 }
 
-void Upload::enter(Phase phase) {
+void BinaryUpload::enter(Phase phase) {
   phase_ = phase;
   since_ = now_;
   tries_ = 0;
@@ -105,7 +105,7 @@ void Upload::enter(Phase phase) {
   }
 }
 
-void Upload::next() {
+void BinaryUpload::next() {
   switch (phase_) {
     case Phase::enter: return enter(Phase::sync);
     case Phase::sync: return enter(Phase::query);
@@ -124,18 +124,18 @@ void Upload::next() {
   }
 }
 
-void Upload::fail(std::string_view reason) {
+void BinaryUpload::fail(std::string_view reason) {
   if (cleaningUp()) return next();
   error_ = reason;
   // No answer to SYNC: Marlin is not listening, more packets would be of no use.
   enter(phase_ <= Phase::sync ? Phase::leave : Phase::drain);
 }
 
-void Upload::cancel(std::string_view reason) {
+void BinaryUpload::cancel(std::string_view reason) {
   if (active() && !cleaningUp()) fail(reason);
 }
 
-void Upload::sendControl() {
+void BinaryUpload::sendControl() {
   size_t size = 0;
   uint8_t type = 0;
   switch (phase_) {
@@ -165,21 +165,23 @@ void Upload::sendControl() {
   port_.sendPacket(control_, frame(control_, type, sync_, size));
 }
 
-void Upload::sendData(const Sent &sent) {
+void BinaryUpload::sendData(const Sent &sent) {
   if (sent.block)
     port_.sendPacket(sent.block->packet, frame(sent.block->packet, WRITE, sent.sync, sent.block->size));
   else
     port_.sendPacket(control_, frame(control_, QUERY, sent.sync, 0));
 }
 
-void Upload::add(Block *block) {
+void BinaryUpload::add(Block *block) {
   if (phase_ != Phase::data || !block->size) return port_.release(block);
   waiting_.push_back(block);
   fillWindow();
 }
 
-void Upload::fillWindow() {
-  while (window_.size() < WINDOW && !waiting_.empty()) {
+void BinaryUpload::fillWindow() {
+  // A Marlin with small packets has a small receive buffer too: only one of them fits.
+  const size_t limit = blockSize_ < 1024 ? 1 : WINDOW;
+  while (window_.size() < limit && !waiting_.empty()) {
     if (window_.empty()) since_ = now_;
     window_.push_back({waiting_.front(), sync_++});
     waiting_.pop_front();
@@ -187,7 +189,7 @@ void Upload::fillWindow() {
   }
 }
 
-void Upload::acknowledge(size_t count) {
+void BinaryUpload::acknowledge(size_t count) {
   while (count--) {
     if (auto *block = window_.front().block) {
       acknowledged_ += block->size;
@@ -200,13 +202,13 @@ void Upload::acknowledge(size_t count) {
   fillWindow();
 }
 
-void Upload::resendWindow() {
+void BinaryUpload::resendWindow() {
   if (++tries_ > MAX_TRIES) return fail("The printer keeps asking for the same data");
   since_ = now_;
   for (const auto &sent : window_) sendData(sent);
 }
 
-void Upload::onDataLine(std::string_view line) {
+void BinaryUpload::onDataLine(std::string_view line) {
   if (const int number = numberAfter(line, "ok"); number >= 0) {
     for (size_t i = 0; i < window_.size(); i++)
       if (window_[i].sync == number) return acknowledge(i + 1);  // also covers the ones before it
@@ -229,7 +231,7 @@ void Upload::onDataLine(std::string_view line) {
   }
 }
 
-void Upload::onLine(std::string_view line) {
+void BinaryUpload::onLine(std::string_view line) {
   if (startsWith(line, "echo:")) reason_ = line.substr(5);
   if (phase_ == Phase::idle) return;
   if (phase_ == Phase::drain) {
@@ -267,7 +269,7 @@ void Upload::onLine(std::string_view line) {
   if (acked_ && (answered_ || !wantsAnswer)) next();
 }
 
-void Upload::tick(uint32_t now) {
+void BinaryUpload::tick(uint32_t now) {
   now_ = now;
   const uint32_t waited = now_ - since_;
   switch (phase_) {
@@ -299,7 +301,7 @@ void Upload::tick(uint32_t now) {
   }
 }
 
-void Upload::releaseAll() {
+void BinaryUpload::releaseAll() {
   for (const auto &sent : window_)
     if (sent.block) port_.release(sent.block);
   window_.clear();

@@ -25,7 +25,7 @@ using marlink::Block;
 
 static constexpr auto UART = uart_port_t(board::pins.uart);
 static constexpr uint32_t BAUD_RATES[] = {PRINTER_BAUD_RATES};
-static constexpr size_t BLOCKS = marlink::Upload::WINDOW + 2;  // one more fills up from the network, one is spare
+static constexpr size_t BLOCKS = marlink::BinaryUpload::WINDOW + 2;  // one more fills up from the network, one is spare
 
 // Work for the core's task. It sleeps until something is here or on the serial port.
 using Work = std::function<void(marlink::Marlink &)>;

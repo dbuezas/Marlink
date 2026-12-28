@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { FakeMarlin } from "../dev/fake-marlin.ts";
 import type { State } from "../protocol/protocol.ts";
-import { setUp } from "./printer.ts";
+import { setUp, upload } from "./printer.ts";
 
 const job = (seen: { state?: State }) => seen.state?.job.status;
 
@@ -46,7 +46,7 @@ test("prints, pauses, resumes and cancels", async () => {
   const { core, seen, until } = setUp();
   await until(() => seen.files);
   core.client("print PARTS/BRACK~1.GCO");
-  await until(() => job(seen) === "printing" && seen.state?.job.file);
+  await until(() => job(seen) === "printing" && seen.state?.job.total);
   expect(seen.state?.job).toMatchObject({ file: "Parts/Bracket v3 (x4).gcode", total: 950_000 });
   core.client("pause");
   await until(() => job(seen) === "paused");
@@ -57,6 +57,64 @@ test("prints, pauses, resumes and cancels", async () => {
   await until(() => job(seen) === "printing");
   core.client("cancel");
   await until(() => job(seen) === "none");
+});
+
+for (const parks of ["silently", "asking"] as const) {
+  test(`resumes and cancels a print whose head is parked ${parks}`, async () => {
+    const { core, seen, printer, until } = setUp();
+    printer.marlin.parks = parks;
+    await until(() => seen.files);
+    core.client("print PARTS/BRACK~1.GCO");
+    await until(() => job(seen) === "printing");
+    for (const command of ["resume", "cancel"]) {
+      core.client("pause");
+      await until(() => job(seen) === "paused");
+      await expect(until(() => job(seen) !== "paused", 15)).rejects.toThrow("Not within");
+      core.client(command);
+      await until(() => job(seen) === (command === "resume" ? "printing" : "none"), 5);
+    }
+  });
+
+  test(`resumes even when asked before the head is parked ${parks}`, async () => {
+    const { core, seen, printer, until } = setUp();
+    printer.marlin.parks = parks;
+    await until(() => seen.files);
+    core.client("print PARTS/BRACK~1.GCO");
+    await until(() => job(seen) === "printing");
+    core.client("pause");
+    core.client("resume");
+    await until(() => seen.sent.includes("M24") && printer.marlin.isPrinting, 5);
+    await until(() => job(seen) === "printing", 5);
+  });
+}
+
+for (const emergencyParser of [false, true])
+  test(`goes on when a cancel loses the commands behind it, emergency parser ${emergencyParser}`, async () => {
+    const { core, seen, printer, until } = setUp();
+    printer.marlin.emergencyParser = emergencyParser;
+    await until(() => seen.files);
+    core.client("print PARTS/BRACK~1.GCO");
+    await until(() => job(seen) === "printing");
+    core.client("cancel");
+    core.client("gcode M104 S50");
+    await until(() => job(seen) === "none" && printer.marlin.hotend.target === 50, 3);
+    core.client("print PARTS/BRACK~1.GCO");
+    await until(() => job(seen) === "printing");
+    printer.marlin.cancelOnScreen();
+    await until(() => job(seen) === "none", 10);
+    expect(seen.state?.connected).toBe(true);
+  });
+
+test("cancels a print that is still heating", async () => {
+  const { core, seen, printer, until } = setUp();
+  printer.marlin.heatsFirst = true;
+  await until(() => seen.files);
+  core.client("print PARTS/BRACK~1.GCO");
+  await until(() => printer.marlin.hotend.current > 40);
+  expect(seen.state?.job.file).toBe("Parts/Bracket v3 (x4).gcode");
+  expect(seen.sent).not.toContain("M108");
+  core.client("cancel");
+  await until(() => printer.marlin.hotend.target === 0 && job(seen) === "none", 5);
 });
 
 test("notices a print resumed at the printer", async () => {
@@ -112,15 +170,6 @@ test("reads several hotends once each", async () => {
 const gcode = (size: number) =>
   Uint8Array.from({ length: size }, (_, i) => (i * 7 + (i >> 8)) & 0xff);
 
-/** Uploads while time passes. Returns the error, empty when all went well. */
-async function upload(t: ReturnType<typeof setUp>, name: string, data: Uint8Array, print = false) {
-  await t.until(() => t.seen.files && job(t.seen) === "none");
-  let result: string | undefined;
-  void t.core.upload(name, data, print).then((error) => (result = error));
-  await t.until(() => result !== undefined, 200);
-  return result;
-}
-
 test("uploads a file, byte for byte", async () => {
   const t = setUp();
   const data = gcode(100_000);
@@ -128,6 +177,14 @@ test("uploads a file, byte for byte", async () => {
   expect(t.printer.marlin.contents.get("My part (v2).gcode")).toEqual(data);
   await t.until(() => t.seen.files?.some((f) => f.name === "My part (v2).gcode"));
   expect(job(t.seen)).toBe("none");
+});
+
+test("uploads to a Marlin with small packets", async () => {
+  const t = setUp();
+  t.printer.marlin.packetSize = 96;
+  const data = gcode(20_000);
+  expect(await upload(t, "small.gcode", data)).toBe("");
+  expect(t.printer.marlin.contents.get("small.gcode")).toEqual(data);
 });
 
 test("uploads files of awkward sizes", async () => {

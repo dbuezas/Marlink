@@ -53,3 +53,17 @@ export function setUp({ on = true, setup = false } = {}) {
   }
   return { core: c, seen, printer, until };
 }
+
+/** Uploads while time passes. Returns the error, empty when all went well. */
+export async function upload(
+  t: ReturnType<typeof setUp>,
+  name: string,
+  data: Uint8Array,
+  print = false,
+) {
+  await t.until(() => t.seen.files && t.seen.state?.job.status === "none");
+  let result: string | undefined;
+  void t.core.upload(name, data, print).then((error) => (result = error));
+  await t.until(() => result !== undefined, 300);
+  return result;
+}

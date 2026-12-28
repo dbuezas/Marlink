@@ -17,7 +17,7 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 ## What you need
 
-- A printer with Marlin, an SD card in it, and `BINARY_FILE_TRANSFER` enabled in `Configuration_adv.h`. With `LONG_FILENAME_WRITE_SUPPORT`, files keep their long names. Uploads to a Marlin without `BINARY_FILE_TRANSFER` come later.
+- A printer with Marlin and an SD card in it. Enable `BINARY_FILE_TRANSFER` in `Configuration_adv.h` for the fastest uploads, and `EMERGENCY_PARSER` so that a print can be cancelled while it heats. With `LONG_FILENAME_WRITE_SUPPORT`, files keep their long names. Without `BINARY_FILE_TRANSFER` uploads work too, only slower. Then the comments of the file are left out, and with them the preview image.
 - One of these boards:
 
 | `BOARD`              | Board                                                                                | Uploads       | Tested |

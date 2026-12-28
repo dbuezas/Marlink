@@ -1,5 +1,6 @@
 #include "marlink.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
 #include "../Configuration.h"
@@ -8,7 +9,8 @@ namespace marlink {
 namespace {
 
 constexpr uint32_t REFRESH_MS = 2500;           // ask again for anything older than this
-constexpr uint32_t ANSWER_TIMEOUT_MS = 10000;   // Marlin says "busy" every 2 s during long commands
+constexpr uint32_t CANCEL_MS = 200;  // after M524, Marlin drops the commands that wait in its queue
+constexpr uint32_t ANSWER_TIMEOUT_MS = 5000;   // Marlin says "busy" every 2 s during long commands
 constexpr uint32_t DISCOVERY_TIMEOUT_MS = 1500; // the same while looking for a printer
 constexpr uint32_t PUBLISH_MS = 250;
 constexpr size_t MAX_LINE = 512;
@@ -98,7 +100,7 @@ void Marlink::onSerial(std::string_view data) {
 }
 
 void Marlink::onLine(std::string_view line) {
-  if (upload_.active()) return upload_.onLine(line);
+  if (upload_->active()) return upload_->onLine(line);
   if (line == "start") {  // Marlin restarted
     forgetPrinter();
     log('<', line);
@@ -107,7 +109,14 @@ void Marlink::onLine(std::string_view line) {
   const bool ok = line == "ok" || startsWith(line, "ok ");
   const bool heaters = contains(line, "T:") && contains(line, " /");
   // While it waits for a temperature, Marlin prints "W:" instead of "busy".
-  if (startsWith(line, "echo:busy") || contains(line, " W:")) aliveAt_ = now_;
+  const bool heating = contains(line, " W:");
+  if (startsWith(line, "echo:busy") || heating) aliveAt_ = now_;
+  followPrompt(line);
+  // Marlin reads no other command while it waits, for example with the head parked after M25. So answer its questions,
+  // as often as it asks, while a command that needs an end of the wait is queued.
+  const bool forUser =
+      startsWith(line, "echo:busy: paused for user") || (startsWith(line, "//action:prompt_show") && continueButton_ >= 0);
+  if ((forUser && isQueued("M24")) || ((forUser || heating) && isQueued("M524"))) endWait();
 
   // The terminal shows answers to what people sent, and news. Not my polling, nor what Marlin reports by itself.
   const bool asked = inFlight_ && !queue_.front().quiet;
@@ -155,6 +164,8 @@ void Marlink::onLine(std::string_view line) {
     jobKnown_ = true;
     printingMs_ = 0;
     jobAt_ = now_;
+  } else if (startsWith(line, "File opened: ")) {
+    openedFile_ = between(line, "File opened: ", " Size:");
   } else if (startsWith(line, "Current file: ")) {
     const auto names = between(line, "Current file: ", "\n");
     const size_t space = names.find(' ');  // the long name follows the 8.3 one
@@ -171,14 +182,17 @@ void Marlink::onLine(std::string_view line) {
     publishFiles();
   }
 
-  if (ok && inFlight_) {
-    const std::string gcode = queue_.front().text;
-    queue_.pop_front();
-    inFlight_ = false;
-    state_.connected = true;
-    onAcknowledged(gcode);
-    sendNext();
-  }
+  if (ok && inFlight_) onAnswer();
+}
+
+// The command in flight is done.
+void Marlink::onAnswer() {
+  const std::string gcode = queue_.front().text;
+  queue_.pop_front();
+  inFlight_ = missedAnswer_ = false;
+  state_.connected = true;
+  onAcknowledged(gcode);
+  sendNext();
 }
 
 void Marlink::onAcknowledged(const std::string &gcode) {
@@ -186,8 +200,13 @@ void Marlink::onAcknowledged(const std::string &gcode) {
     state_.job.status = State::Job::Status::paused;
     pausedAtKnown_ = false;
   }
-  if (gcode == "M24" && state_.job.status == State::Job::Status::paused)
+  // A new print may heat first, and then M27 has no answer for minutes.
+  if (gcode == "M24" && (state_.job.status == State::Job::Status::paused || !openedFile_.empty()))
     state_.job.status = State::Job::Status::printing;
+  if (gcode == "M524") {
+    cancelledAt_ = now_;
+    state_.job = {};  // Marlin may home now, and answers M27 only after that
+  }
   if (gcode == "M24" || gcode == "M25" || gcode == "M524") jobAt_ = now_ - REFRESH_MS;
 }
 
@@ -249,8 +268,10 @@ void Marlink::forgetPrinter() {
   queue_.clear();  // an old "print" must not start when the printer comes back
   binaryTransfer_ = longNames_ = false;
   printingMs_ = 0;
+  promptButtons_ = 0;
+  continueButton_ = -1;
   jobKnown_ = false;
-  inFlight_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
+  inFlight_ = missedAnswer_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
 }
 
 void Marlink::send(std::string_view gcode, bool quiet) {
@@ -271,8 +292,30 @@ void Marlink::send(std::string_view gcode, bool quiet) {
   sendNext();
 }
 
+// "//action:prompt_begin Paused", "//action:prompt_button PurgeMore", "//action:prompt_button Continue"
+void Marlink::followPrompt(std::string_view line) {
+  constexpr std::string_view BUTTON = "//action:prompt_button ";
+  if (startsWith(line, "//action:prompt_begin") || startsWith(line, "//action:prompt_end")) {
+    promptButtons_ = 0;
+    continueButton_ = -1;
+  } else if (startsWith(line, BUTTON)) {
+    if (trim(line.substr(BUTTON.size())) == "Continue") continueButton_ = promptButtons_;
+    promptButtons_++;
+  }
+}
+
+void Marlink::endWait() {
+  if (continueButton_ < 0) return send("M108");
+  send("M876 S" + std::to_string(continueButton_));
+  continueButton_ = -1;  // answered
+}
+
+bool Marlink::isQueued(std::string_view gcode) const {
+  return std::any_of(queue_.begin() + inFlight_, queue_.end(), [&](const Line &line) { return line.text == gcode; });
+}
+
 void Marlink::sendNext() {
-  if (inFlight_ || uploading() || queue_.empty()) return;
+  if (inFlight_ || uploading() || queue_.empty() || now_ - cancelledAt_ < CANCEL_MS) return;
   inFlight_ = true;
   aliveAt_ = now_;
   const Line &line = queue_.front();
@@ -282,17 +325,27 @@ void Marlink::sendNext() {
 
 void Marlink::poll() {
   if (inFlight_) {
+    // Marlin's emergency parser acts on M524 at once, and then it is among the commands that Marlin drops.
+    if (queue_.front().text == "M524" && now_ - aliveAt_ >= CANCEL_MS) return onAnswer();
     if (now_ - aliveAt_ < (state_.connected ? ANSWER_TIMEOUT_MS : DISCOVERY_TIMEOUT_MS)) return;
-    // Lost bytes look the same as a printer that is off: start over in both cases.
+    // Marlin drops waiting commands without an answer when a print is cancelled on its own screen.
+    if (state_.connected && !missedAnswer_) {
+      missedAnswer_ = true;
+      queue_.pop_front();
+      inFlight_ = false;
+      return sendNext();
+    }
+    // Two in a row: lost bytes look the same as a printer that is off. Start over in both cases.
     const bool wasConnected = state_.connected;
     forgetPrinter();
     if (!wasConnected) platform_.nextBaudRate();
     return;
   }
   if (uploading()) {
-    if (!upload_.active()) upload_.start(request_->name, request_->packing, now_);
-    return upload_.tick(now_);
+    if (!upload_->active()) upload_->start(request_->name, request_->packing, now_);
+    return upload_->tick(now_);
   }
+  if (!queue_.empty()) return sendNext();
   if (!identified_) {
     if (now_ - identityAt_ < DISCOVERY_TIMEOUT_MS) return;
     identityAt_ = now_;
@@ -314,13 +367,15 @@ void Marlink::poll() {
 void Marlink::startUpload(std::string_view name, uint32_t size, bool print, Packing packing) {
   if (!identified_) return platform_.uploadEnded("The printer is not connected");
   if (uploading() || state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
-  if (!binaryTransfer_) return platform_.uploadEnded("Marlin needs BINARY_FILE_TRANSFER for uploads");
+  if (packing.compressor && !binaryTransfer_)
+    return platform_.uploadEnded("This file is packed. Marlin needs BINARY_FILE_TRANSFER to unpack it");
+  upload_ = binaryTransfer_ ? static_cast<Upload *>(&binaryUpload_) : &textUpload_;
   request_ = {cardName(name, longNames_), size, print, packing};
 }
 
 void Marlink::cancelUpload(std::string_view reason) {
-  if (upload_.active())
-    upload_.cancel(reason);
+  if (upload_->active())
+    upload_->cancel(reason);
   else if (uploading())
     uploadEnded(reason);
 }
@@ -410,9 +465,15 @@ State Marlink::shown() const {
   if (uploading()) {
     job.status = State::Job::Status::uploading;
     job.file = request_->name;
-    job.done = upload_.active() ? upload_.acknowledged() : 0;
+    job.done = upload_->active() ? upload_->acknowledged() : 0;
     job.total = request_->size;
   } else if (job.status != State::Job::Status::none) {
+    // Marlin says the name only once the print is on its way, after homing and heating.
+    if (job.file.empty()) {
+      job.file = openedFile_;
+      for (const auto &file : files_)
+        if (std::string_view(file.path) == openedFile_) job.file = file.name;
+    }
     job.elapsed = printingMs_ / 1000;
     // Too early, most of the time so far was heating, which says nothing about the rest.
     if (job.elapsed >= 60 && job.done > job.total / 50) job.left = uint64_t(job.elapsed) * (job.total - job.done) / job.done;

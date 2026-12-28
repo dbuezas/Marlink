@@ -13,6 +13,38 @@ export class FakeMarlin {
   packing: number[] = [];
   /** For tests: return false to lose a packet, or true to damage it. */
   disturb: (packet: Uint8Array) => boolean | undefined = () => undefined;
+  /**
+   * With PARK_HEAD_ON_PAUSE, M25 parks the head and is not over until somebody answers: M108, or with
+   * HOST_PROMPT_SUPPORT the buttons of two questions, as my printer asks them.
+   */
+  parks: "" | "silently" | "asking" = "";
+  binaryTransfer = true;
+  /** The most data in one packet of the binary transfer. */
+  packetSize = 4096;
+  /** Marlin then acts on M524 at once, and never answers it. */
+  emergencyParser = false;
+  disk: "" | "broken" = "";
+  /** The size of the serial receive buffer, which is emptied a few lines at a time. 0: no limit. */
+  rxBuffer = 0;
+  mostWaiting = 0;
+  #rx = "";
+  #lastNumber = 0;
+  #text?: { name: string; lines: string[] };
+  /** Prints start with waiting for the temperature, like those of a slicer. */
+  heatsFirst = false;
+  #wait?: {
+    says: () => string;
+    every: number;
+    over: () => boolean;
+    after: () => void;
+    spoke: number;
+    answer?: string;
+  };
+  #backlog: string[] = [];
+  /** For tests: what arrives of a text. */
+  disturbText: (text: string) => string = (text) => text;
+  /** Seconds in which commands get lost: Marlin empties its queue when a print is cancelled. */
+  #deaf = 0;
   #binary = false;
   #sync = 0;
   #open?: { name: string; chunks: Uint8Array[] };
@@ -22,6 +54,16 @@ export class FakeMarlin {
   #printing = false;
 
   constructor(private readonly write: (text: string) => void) {}
+
+  #save(name: string, content: Uint8Array) {
+    this.contents.set(name, content);
+    this.files = this.files.filter((f) => f.name !== name);
+    this.files.push({ path: `UPLOA~${this.contents.size}.GCO`, size: content.length, name });
+  }
+
+  get isPrinting() {
+    return this.#printing && !this.#wait;
+  }
 
   #temperatures() {
     const show = (id: string, h: { current: number; target: number }) =>
@@ -49,7 +91,7 @@ export class FakeMarlin {
     if (view.getUint16(0) !== 0xadb5 || view.getUint16(6, true) !== checksum(6))
       throw new Error("Bad packet header");
     const isSync = type === 1;
-    if (isSync) return this.write(`ss${this.#sync},4096,0.1.0\n`);
+    if (isSync) return this.write(`ss${this.#sync},${this.packetSize},0.1.0\n`);
     if (sync !== this.#sync) {
       if (sync === (this.#sync + 255) % 256) this.write(`ok${sync}\n`); // had it: the "ok" was lost
       return;
@@ -74,17 +116,89 @@ export class FakeMarlin {
     } else if (type === 0x12 && this.#open) {
       const { name, chunks } = this.#open;
       const content = new Uint8Array(Buffer.concat(chunks));
-      this.contents.set(name, content);
-      this.files = this.files.filter((f) => f.name !== name);
-      this.files.push({ path: `UPLOA~${this.contents.size}.GCO`, size: content.length, name });
+      this.#save(name, content);
       this.#open = undefined;
       this.write("PFT:success\n");
     }
   }
 
   receive(text: string) {
-    if (this.#binary) return;
-    for (const line of text.split("\n")) if (line.trim()) this.#command(line.trim());
+    if (this.#binary || this.#deaf > 0) return;
+    text = this.disturbText(text);
+    if (!this.rxBuffer) return this.#receiveAll(text);
+    // Like the real one: what does not fit is lost.
+    this.#rx += text;
+    this.mostWaiting = Math.max(this.mostWaiting, this.#rx.length);
+    this.#rx = this.#rx.slice(0, this.rxBuffer - 1);
+  }
+
+  /** G-code while a file is written with M28 is saved. A line with a number needs the right one, and a checksum. */
+  #numberedLine(line: string) {
+    const match = /^N(\d+) (.*)\*(\d+)$/.exec(line);
+    const number = Number(match?.[1]);
+    const resend = (error: string) => {
+      this.#rx = "";
+      this.write(
+        `Error:${error}, Last Line: ${this.#lastNumber}\nResend: ${this.#lastNumber + 1}\nok\n`,
+      );
+    };
+    if (!match)
+      return line.startsWith("N") || this.#text ? resend("No Checksum with line number") : line;
+    let checksum = 0;
+    for (const c of line.slice(0, line.lastIndexOf("*"))) checksum ^= c.charCodeAt(0);
+    if (checksum !== Number(match[3])) return resend("checksum mismatch");
+    if (!match[2]!.startsWith("M110") && number !== this.#lastNumber + 1)
+      return resend("Line Number is not Last Line Number+1");
+    this.#lastNumber = number;
+    return match[2];
+  }
+
+  #receiveAll(text: string) {
+    for (const line of text.split("\n")) if (line.trim()) this.#receiveLine(line.trim());
+  }
+
+  #receiveLine(raw: string) {
+    const line = this.#numberedLine(raw);
+    if (line === undefined) return;
+    if (this.#text && !/M29(?!\d)/.test(line)) {
+      this.#text.lines.push(line);
+      return this.write("ok\n");
+    }
+    if (!this.#wait) return this.#command(line);
+    this.#backlog.push(line);
+    if (line === (this.#wait.answer ?? "M108")) this.#endWait();
+  }
+
+  /** Marlin answers nothing else until this wait is over, it only says that it waits. */
+  #startWait(says: () => string, every: number, over: () => boolean, after: () => void) {
+    this.#wait = { says, every, over, after, spoke: 0 };
+  }
+
+  #waitForUser(after: () => void, answer?: string) {
+    this.#startWait(
+      () => "echo:busy: paused for user",
+      2,
+      () => false,
+      after,
+    );
+    this.#wait!.answer = answer;
+  }
+
+  #ask(question: string, buttons: string[], answer: string, after: () => void) {
+    this.write(`//action:prompt_end\n//action:prompt_begin ${question}\n`);
+    for (const button of buttons) this.write(`//action:prompt_button ${button}\n`);
+    this.#waitForUser(() => {
+      this.write("//action:prompt_end\n");
+      after();
+    }, answer);
+    this.write("//action:prompt_show\n");
+  }
+
+  #endWait() {
+    const { after } = this.#wait!;
+    this.#wait = undefined;
+    after();
+    while (!this.#wait && this.#backlog.length) this.#command(this.#backlog.shift()!);
   }
 
   #command(line: string) {
@@ -101,13 +215,30 @@ export class FakeMarlin {
       out.push(
         "FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:00:00) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Fake Printer KINEMATICS:Cartesian EXTRUDER_COUNT:1 UUID:0",
         "Cap:AUTOREPORT_TEMP:1",
-        "Cap:BINARY_FILE_TRANSFER:1",
+        `Cap:BINARY_FILE_TRANSFER:${Number(this.binaryTransfer)}`,
         "Cap:LFN_WRITE:1",
       );
     else if (line === "M28 B1") {
       this.#binary = true;
       this.#sync = 0;
       out.push("echo:Switching to Binary Protocol");
+    } else if (code === "M28") {
+      if (this.disk === "broken") out.push(`open failed, File: ${argument}.`);
+      else {
+        this.#text = { name: argument, lines: [] };
+        out.push(`Writing to file: ${argument}`);
+      }
+    } else if (code === "M29") {
+      if (this.#text) {
+        const content = new TextEncoder().encode(this.#text.lines.map((l) => `${l}\r\n`).join(""));
+        this.#save(this.#text.name, content);
+        this.#text = undefined;
+        out.push("Done saving file.");
+      }
+    } else if (code === "M30") {
+      this.files = this.files.filter((f) => f.name !== argument);
+      this.contents.delete(argument);
+      out.push(`File deleted:${argument}`);
     } else if (code === "M20")
       out.push(
         "Begin file list",
@@ -127,10 +258,32 @@ export class FakeMarlin {
         this.#printing = true;
         this.hotend.target = 210;
         this.bed.target = 60;
+        if (this.heatsFirst)
+          this.#startWait(
+            () => ` ${this.#temperatures()} W:?`,
+            1,
+            () => this.hotend.current >= 210,
+            () => {},
+          );
       }
-    } else if (code === "M25") this.#printing = false;
-    else if (code === "M524") this.#finish();
-    else if (code === "M31") out.push("echo:Print time: 1h 2m 3s");
+    } else if (code === "M25") {
+      this.#printing = false;
+      if (this.parks) {
+        this.write("//action:paused\necho:Send M108 to resume\n");
+        const resume = () => {
+          this.#printing = true;
+          this.write("//action:resumed\nok\n");
+        };
+        if (this.parks === "silently") return this.#waitForUser(resume);
+        return this.#ask("Nozzle Parked", ["Continue"], "M876 S0", () =>
+          this.#ask("Paused", ["PurgeMore", "Continue"], "M876 S1", resume),
+        );
+      }
+    } else if (code === "M524") {
+      this.#finish();
+      this.#deaf = 0.1;
+      if (this.emergencyParser) return;
+    } else if (code === "M31") out.push("echo:Print time: 1h 2m 3s");
     else if (line === "M27 C")
       out.push(
         this.#selected
@@ -147,6 +300,11 @@ export class FakeMarlin {
     this.write([...out, ok].map((l) => `${l}\n`).join(""));
   }
 
+  cancelOnScreen() {
+    this.#deaf = 1.5;
+    this.#finish();
+  }
+
   #finish() {
     this.#selected = undefined;
     this.#printing = false;
@@ -156,12 +314,27 @@ export class FakeMarlin {
 
   /** Let time pass. */
   advance(seconds: number) {
+    this.#deaf -= seconds;
+    for (let i = 0; i < 4 && this.#rx.includes("\n"); i++) {
+      const end = this.#rx.indexOf("\n") + 1;
+      const line = this.#rx.slice(0, end);
+      this.#rx = this.#rx.slice(end);
+      this.#receiveAll(line);
+    }
+    if (this.#wait) {
+      this.#wait.spoke += seconds;
+      if (this.#wait.spoke >= this.#wait.every) {
+        this.#wait.spoke = 0;
+        this.write(`${this.#wait.says()}\n`);
+      }
+      if (this.#wait?.over()) this.#endWait();
+    }
     for (const h of [this.hotend, this.bed]) {
       const goal = h.target || 23;
       const step = 6 * seconds;
       h.current += Math.max(-step, Math.min(step, goal - h.current));
     }
-    if (this.#printing && this.#selected) {
+    if (this.#printing && this.#selected && !this.#wait) {
       this.#position = Math.round(this.#position + 15_000 * seconds);
       if (this.#position >= this.#selected.size) {
         this.write("Done printing file\n");
