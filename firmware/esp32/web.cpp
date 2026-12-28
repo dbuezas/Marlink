@@ -103,6 +103,15 @@ static esp_err_t refuse(httpd_req_t *request, const char *reason) {
   return ESP_FAIL;  // closes the connection: the rest of the upload is of no use
 }
 
+// Closes the connections first. A program whose question gets neither an answer nor an end waits for minutes: 5 in
+// the case of Home Assistant.
+static void restart(void *) {
+  vTaskDelay(pdMS_TO_TICKS(300));
+  httpd_stop(server);
+  vTaskDelay(pdMS_TO_TICKS(300));
+  esp_restart();
+}
+
 // A new firmware as the request's body: curl --data-binary @firmware.bin http://marlink.local/update
 // With /update?other it also takes firmware that is not Marlink, for example to go back to ESP3D.
 static esp_err_t update(httpd_req_t *request) {
@@ -129,8 +138,9 @@ static esp_err_t update(httpd_req_t *request) {
     return refuse(request, "Not a Marlink firmware, or damaged");
   if (esp_ota_set_boot_partition(slot) != ESP_OK) return refuse(request, "Cannot start it");
   httpd_resp_sendstr(request, "Restarting with the new firmware\n");
-  vTaskDelay(pdMS_TO_TICKS(500));
-  esp_restart();
+  // Another task, because the server's own cannot stop it.
+  if (xTaskCreate(restart, "restart", 4096, nullptr, 5, nullptr) != pdPASS) esp_restart();
+  return ESP_OK;
 }
 
 // ---- Uploads to the printer ----
