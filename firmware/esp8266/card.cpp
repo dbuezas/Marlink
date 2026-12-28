@@ -14,6 +14,7 @@ constexpr uint32_t CLOCK_MHZ = 40;
 constexpr uint32_t PRINTER_QUIET_MS = 15000;  // a slow print reads the next part of its file only every few seconds
 constexpr char TEMPORARY[] = "MARLINK.TMP";
 constexpr size_t SECTOR = 512;
+constexpr uint32_t BUSY_MS = 1000;
 
 SdFat32 sd;
 File32 file;
@@ -110,7 +111,13 @@ bool Writer::open(uint32_t atMost) {
 }
 
 bool Writer::sector(const uint8_t *data) {
-  if (streaming_) return sd.card()->writeData(data) || broken("write");
+  if (streaming_) {
+    // The network only works while this waits, and a card is busy for up to 35 ms at times.
+    const uint32_t since = millis();
+    do yield();
+    while (sd.card()->isBusy() && millis() - since < BUSY_MS);
+    return sd.card()->writeData(data) || broken("write");
+  }
   return file.write(data, SECTOR) == SECTOR || fail("The SD card is full");
 }
 
