@@ -1,7 +1,8 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { PrinterFile } from "../../protocol/protocol.ts";
 import { Confirm } from "./confirm.tsx";
-import { send, upload } from "./connection.ts";
+import { send } from "./connection.ts";
+import { dropped, problem, queue, upload } from "./uploads.ts";
 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 
@@ -16,18 +17,19 @@ export function Files(props: {
     return props.files.filter((file) => file.name.toLowerCase().includes(text));
   });
   let picker!: HTMLInputElement;
-  const drop = (event: DragEvent) => {
+  // More files can join the ones on their way, but not a print.
+  const closed = () => props.busy && !queue().length;
+  const drop = async (event: DragEvent) => {
     event.preventDefault();
-    const [file] = event.dataTransfer?.files ?? [];
-    if (file && !props.busy) void upload(file);
+    if (event.dataTransfer && !closed()) void upload(await dropped(event.dataTransfer));
   };
   return (
-    <section onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+    <section onDragOver={(event) => event.preventDefault()} onDrop={(event) => void drop(event)}>
       <div class="row">
         <h2>Files</h2>
         <span>
           <button onClick={() => send("files")}>Refresh</button>
-          <button class="primary" disabled={props.busy} onClick={() => picker.click()}>
+          <button class="primary" disabled={closed()} onClick={() => picker.click()}>
             Upload
           </button>
         </span>
@@ -35,14 +37,20 @@ export function Files(props: {
           ref={picker}
           type="file"
           hidden
+          multiple
           accept=".gcode,.gco,.g"
           onChange={(event) => {
-            const [file] = event.currentTarget.files ?? [];
-            if (file) void upload(file);
+            void upload([...(event.currentTarget.files ?? [])]);
             event.currentTarget.value = "";
           }}
         />
       </div>
+      <Show when={queue().length > 1}>
+        <p class="muted">{queue().length - 1} more waiting</p>
+      </Show>
+      <Show when={problem()}>
+        <p class="problem">{problem()}</p>
+      </Show>
       <input
         type="search"
         placeholder="Search"
@@ -50,7 +58,10 @@ export function Files(props: {
         onInput={(event) => setSearch(event.currentTarget.value)}
       />
       <ul>
-        <For each={found()} fallback={<li class="muted">No files. Drop one here.</li>}>
+        <For
+          each={found()}
+          fallback={<li class="muted">No files. Drop some here, or a folder.</li>}
+        >
           {(file) => (
             <li class="row">
               <span class="name" title={file.path}>

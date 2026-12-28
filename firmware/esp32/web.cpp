@@ -239,6 +239,7 @@ static void uploadTask(void *argument) {
   } else
     httpd_resp_set_status(request, "201 Created");  // what OctoPrint answers
   httpd_resp_set_type(request, "application/json");
+  uploading = false;  // before the answer: the next file comes right after it
   httpd_resp_send(request, json.str().data(), json.str().size());
   if (!error.empty()) {
     // The rest of the file is still on its way. Closing now would make the client miss the answer, so read on until it
@@ -249,7 +250,6 @@ static void uploadTask(void *argument) {
     httpd_sess_trigger_close(server, httpd_req_to_sockfd(request));
   }
   httpd_req_async_handler_complete(request);
-  uploading = false;
   vTaskDelete(nullptr);
 }
 

@@ -159,9 +159,14 @@ std::string stateMessage() {
   return json.str();
 }
 
-void broadcast(const std::string &text) {
+// The only place that tells the dashboards about a change.
+void publish() {
+  static std::string published;
+  std::string now = stateMessage();
+  if (now == published) return;
   for (auto &client : dashboards)
-    if (client.connected()) sendText(client, text);
+    if (client.connected()) sendText(client, now);
+  published = std::move(now);
 }
 
 // The list goes from the card to the dashboards file by file, so that it never has to fit into the RAM.
@@ -286,7 +291,7 @@ std::string save(const std::string &wanted, uint32_t size, Read read) {
     state.job.done += have;
     if (millis() - shownAt > 250) {
       shownAt = millis();
-      broadcast(stateMessage());
+      publish();
     }
   }
   return writer.finish() ? "" : writer.error();
@@ -481,7 +486,6 @@ void setup() {
 }
 
 void loop() {
-  static std::string shown;
   MDNS.update();
   if (WiFiClient client = server.accept()) {
     digitalWrite(LED, LOW);
@@ -492,10 +496,7 @@ void loop() {
   if (std::exchange(filesWanted, false)) {
     sendFiles();
   }
-  if (std::string now = stateMessage(); now != shown) {
-    broadcast(now);
-    shown = std::move(now);
-  }
+  publish();
   if (restartWanted) {
     delay(500);
     ESP.restart();
