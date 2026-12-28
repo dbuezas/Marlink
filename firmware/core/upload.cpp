@@ -244,7 +244,7 @@ void BinaryUpload::onDataLine(std::string_view line) {
 }
 
 void BinaryUpload::onLine(std::string_view line) {
-  if (startsWith(line, "echo:")) reason_ = line.substr(5);
+  if (startsWith(line, "echo:") && !startsWith(line, "echo:Now fresh file")) reason_ = line.substr(5);
   if (phase_ == Phase::idle) return;
   if (phase_ == Phase::drain) {
     since_ = now_;
@@ -332,7 +332,7 @@ std::string cardName(std::string_view name, bool longNames) {
     for (const char c : text) {
       const bool simple = isalnum(uint8_t(c)) || c == '_' || c == '-';
       // Characters that FAT or Marlin's command parser cannot take are replaced or left out.
-      if (simple || (longNames && strchr(" .()+=,&@", c)))
+      if (simple || (longNames && strchr(" .()&@", c)))
         out += c;
       else if (longNames)
         out += '_';

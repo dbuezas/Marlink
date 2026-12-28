@@ -109,6 +109,8 @@ export class FakeMarlin {
       const name = new TextDecoder().decode(payload.subarray(2, payload.indexOf(0, 2)));
       this.packing = [payload[1]!, ...payload.subarray(payload.indexOf(0, 2) + 1)];
       if (this.#printing) return this.write("PFT:busy\n");
+      this.write(`echo:Now fresh file: ${name}\n`);
+      if (/[|<>^+=?/[\];:,*"\\]/.test(name)) return this.write("PFT:fail\n"); // like Marlin's parsePath()
       this.#open = { name, chunks: [] };
       this.write("PFT:success\n");
     } else if (type === 0x13) this.#open?.chunks.push(payload);

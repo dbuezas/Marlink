@@ -244,6 +244,12 @@ test("uploads over serial when SPI does not work", async () => {
   expect(t.printer.spiPackets).toBe(1); // one try, then no more
 });
 
+test("replaces what Marlin does not take in a file name", async () => {
+  const t = setUp();
+  expect(await upload(t, 'a+b=c,d;e[f] (g) & @h "i".gcode', gcode(100))).toBe("");
+  expect([...t.printer.marlin.contents.keys()]).toEqual(["a_b_c_d_e_f_ (g) & @h _i_.gcode"]);
+});
+
 test("uploads to a Marlin with small packets", async () => {
   const t = setUp();
   t.printer.marlin.packetSize = 96;
