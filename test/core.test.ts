@@ -223,6 +223,26 @@ test("a cancelled upload leaves no file, and the printer usable", async () => {
   expect(await upload(t, "whole.gcode", gcode(5000))).toBe("");
 });
 
+test("an answer that comes late does not make it forget an upload", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  const result = t.core.upload("late.gcode", gcode(9000));
+  t.core.serial("Not SD printing\n");
+  let error: string | undefined;
+  void result.then((e) => (error = e));
+  await t.until(() => error !== undefined);
+  expect(error).toBe("");
+});
+
+test("an upload can be cancelled before it starts", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  const result = t.core.upload("early.gcode", gcode(9000));
+  t.core.client("cancel");
+  expect(await result).toBe("Cancelled");
+  expect(await upload(t, "next.gcode", gcode(9000))).toBe("");
+});
+
 test("an upload is refused during a print", async () => {
   const t = setUp();
   await t.until(() => t.seen.files);

@@ -1,2 +1,7 @@
 dependencies:
-  espressif/mdns: "^1.8.0"
+  # With the fix of https://github.com/espressif/esp-protocols/pull/1245: without it, macOS waits 5 seconds for the
+  # IPv6 address of marlink.local. Back to a released version once it is merged.
+  espressif/mdns:
+    git: https://github.com/dbuezas/esp-protocols.git
+    path: components/mdns
+    version: adeffaba50a1bb78f855b0ed888348b9f20a1453

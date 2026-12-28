@@ -234,9 +234,8 @@ void Marlink::forgetPrinter() {
 void Marlink::send(std::string_view gcode, bool quiet) {
   if (isEmergency(gcode)) {
     if (uploading()) {  // Marlin does not see G-code during a transfer: end it first
-      upload_.cancel("Stopped by " + std::string(gcode));
-      queue_.push_front({std::string(gcode), false});
-      return;
+      queue_.insert(queue_.begin() + inFlight_, {std::string(gcode), false});
+      return cancelUpload("Stopped by " + std::string(gcode));
     }
     log('>', gcode);
     platform_.serialWrite(std::string(gcode) + "\n");
@@ -269,10 +268,8 @@ void Marlink::poll() {
     return;
   }
   if (uploading()) {
-    if (!upload_.active()) upload_.start(uploadName_, now_);
-    upload_.tick(now_);
-    if (uploading()) state_.job.done = upload_.acknowledged();
-    return;
+    if (!upload_.active()) upload_.start(request_->name, now_);
+    return upload_.tick(now_);
   }
   if (!identified_) {
     if (now_ - identityAt_ < DISCOVERY_TIMEOUT_MS) return;
@@ -294,23 +291,26 @@ void Marlink::poll() {
 
 void Marlink::startUpload(std::string_view name, uint32_t size, bool print) {
   if (!identified_) return platform_.uploadEnded("The printer is not connected");
-  if (state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
+  if (uploading() || state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
   if (!binaryTransfer_) return platform_.uploadEnded("Marlin needs BINARY_FILE_TRANSFER for uploads");
-  uploadName_ = cardName(name, longNames_);
-  printUpload_ = print;
-  state_.job = {};
-  state_.job.status = State::Job::Status::uploading;
-  state_.job.file = uploadName_;
-  state_.job.total = size;
+  request_ = {cardName(name, longNames_), size, print};
+}
+
+void Marlink::cancelUpload(std::string_view reason) {
+  if (upload_.active())
+    upload_.cancel(reason);
+  else if (uploading())
+    uploadEnded(reason);
 }
 
 void Marlink::uploadEnded(std::string_view error) {
-  state_.job = {};
+  const auto done = *request_;
+  request_.reset();
   jobAt_ = heatersAt_ = now_ - REFRESH_MS;
   if (error.empty()) {
     filesWanted_ = true;
-    log('<', "Uploaded " + uploadName_);
-    if (printUpload_) print(uploadName_);
+    log('<', "Uploaded " + done.name);
+    if (done.print) print(done.name);
   } else
     log('!', "Upload failed: " + std::string(error));
   platform_.uploadEnded(error);
@@ -318,7 +318,7 @@ void Marlink::uploadEnded(std::string_view error) {
 }
 
 void Marlink::print(std::string_view path) {
-  if (state_.job.status != State::Job::Status::none || path.empty() || contains(path, "\n")) return;
+  if (uploading() || state_.job.status != State::Job::Status::none || path.empty() || contains(path, "\n")) return;
   send("M23 " + std::string(path));
   send("M24");
 }
@@ -341,7 +341,7 @@ void Marlink::onClientMessage(std::string_view message) {
       break;
     case Command::cancel:
       if (uploading())
-        upload_.cancel("Cancelled");
+        cancelUpload("Cancelled");
       else
         send("M524");
       break;
@@ -384,10 +384,17 @@ void Marlink::publishFiles() {
 
 void Marlink::publish() {
   if (now_ - publishedAt_ < PUBLISH_MS) return;
+  State shown = state_;
+  if (uploading()) {
+    shown.job.status = State::Job::Status::uploading;
+    shown.job.file = request_->name;
+    shown.job.done = upload_.active() ? upload_.acknowledged() : 0;
+    shown.job.total = request_->size;
+  }
   Json json;
   json.open('{');
   json.key("state");
-  json.value(state_);
+  json.value(shown);
   json.close('}');
   if (json.str() == published_) return;
   published_ = std::move(json.str());

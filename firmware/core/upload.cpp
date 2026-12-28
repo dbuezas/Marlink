@@ -109,7 +109,7 @@ void Upload::next() {
     case Phase::enter: return enter(Phase::sync);
     case Phase::sync: return enter(Phase::query);
     case Phase::query: return enter(Phase::open);
-    case Phase::open: opened_ = true; return enter(Phase::data);
+    case Phase::open: return enter(Phase::data);
     case Phase::data: return enter(Phase::close);
     case Phase::close: return enter(Phase::leave);
     case Phase::drain: return enter(Phase::resync);
@@ -143,6 +143,7 @@ void Upload::sendControl() {
     case Phase::query: type = QUERY; break;
     case Phase::open:
       type = OPEN;
+      opened_ = true;  // from here on Marlin may have the file open, even if its answer never comes
       control_[Block::HEADER] = 0;      // a real transfer, not a test
       control_[Block::HEADER + 1] = 0;  // not compressed
       memcpy(control_ + Block::HEADER + 2, name_.c_str(), name_.size() + 1);

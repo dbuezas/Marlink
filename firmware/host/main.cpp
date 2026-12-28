@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
       case 'M': Host::frame('M', parseMultipart(data)); break;
       case 'D': core.upload().add(toBlock(data)); break;
       case 'E': core.upload().finish(); break;
-      case 'X': core.upload().cancel(data); break;
+      case 'X': core.cancelUpload(data); break;
       case 'T': core.tick(std::stoul(data)); break;
     }
   }

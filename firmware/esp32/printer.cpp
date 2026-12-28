@@ -228,7 +228,7 @@ void finishUpload() {
   post([](auto &core) { core.upload().finish(); });
 }
 void cancelUpload(const char *reason) {
-  post([reason](auto &core) { core.upload().cancel(reason); });
+  post([reason](auto &core) { core.cancelUpload(reason); });
 }
 
 std::string uploadResult() {

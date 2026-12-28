@@ -2,6 +2,7 @@
 // Not thread safe: the platform calls it from one task.
 #pragma once
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,7 @@ class Marlink : private Upload::Port {
   // Uploads: start, then add blocks from Platform::uploadReady() on, then finish or cancel. Platform::uploadEnded()
   // always comes in the end.
   void startUpload(std::string_view name, uint32_t size, bool print);
+  void cancelUpload(std::string_view reason);
   Upload &upload() { return upload_; }
 
   // Call it often (every 10 ms or so) with a millisecond clock.
@@ -50,7 +52,7 @@ class Marlink : private Upload::Port {
   void uploadReady(size_t blockSize) override { platform_.uploadReady(blockSize); }
   void uploadEnded(std::string_view error) override;
 
-  bool uploading() const { return state_.job.status == State::Job::Status::uploading; }
+  bool uploading() const { return request_.has_value(); }
   void onLine(std::string_view line);
   void parseHeaters(std::string_view line);
   void parseFile(std::string_view line);
@@ -68,7 +70,7 @@ class Marlink : private Upload::Port {
   Platform &platform_;
   uint32_t now_ = 0;
 
-  State state_;
+  State state_;  // what the printer says. publish() adds the upload
   std::vector<File> files_;
 
   // Serial: one line at a time, the next one after Marlin's "ok".
@@ -83,10 +85,14 @@ class Marlink : private Upload::Port {
   // What this Marlin can do, from M115.
   bool binaryTransfer_ = false, longNames_ = false;
 
-  // The job is "uploading" from startUpload() on. It starts once Marlin answered the G-code before it.
+  // The upload that is wanted, from startUpload() until it ended. It starts once Marlin answered the G-code before it.
+  struct UploadRequest {
+    std::string name;
+    uint32_t size;
+    bool print;
+  };
+  std::optional<UploadRequest> request_;
   Upload upload_{*this};
-  std::string uploadName_;
-  bool printUpload_ = false;
 
   bool identified_ = false, filesWanted_ = false, listing_ = false;
   // M27 says the same while printing and paused. Paused holds until the position moves away from pausedAt_.
