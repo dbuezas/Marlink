@@ -8,8 +8,8 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 </picture>
 
 - **Uploads in a second.** A 3.66 MB Benchy takes 1.4 s to the SD card of my printer, or 0.5 s when compressed with [gcode-compress](https://github.com/dbuezas/gcode-compress). [What yours can do](#how-fast) depends on its connection and its Marlin.
-- **Prints straight from Orca Slicer**, with "Upload and Print".
-- **Home Assistant finds it by itself.** Nothing to install there.
+- **Prints straight from your slicer**, with "Upload and Print". [How to set it up](#print-from-your-slicer).
+- **Home Assistant finds it by itself.** It shows up as an OctoPrint, which Home Assistant already supports, so there is no new integration to install.
 - **Nothing to set up.** It finds the printer and its baud rate. You only tell it your WiFi.
 - **A dashboard with what you need**: temperatures, moving the axes, files, progress and time left, pause, resume, cancel, and a terminal. It is 13 KB, so it opens at once, on the phone too.
 - **Hard to break.** It updates over WiFi, and goes back to the previous version by itself if the new one crashes or cannot be reached.
@@ -30,20 +30,7 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 \* With my changes to Marlin, which are not merged yet: [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171) and [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167). Pull requests for deflate and SPI come after them. SPI needs a mainboard with an STM32H7.
 
-Delta and deflate are the two steps of [gcode-compress](#smaller-files-with-gcode-compress). Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
-
-### Smaller files with gcode-compress
-
-[gcode-compress](https://github.com/dbuezas/gcode-compress) is my companion tool that compresses the G-code in the slicer. Marlin unpacks it while it writes, so the file on the SD card is the original, byte for byte.
-
-| 3DBenchy                         |    Size |              |
-| -------------------------------- | ------: | -----------: |
-| G-code                           | 3663 KB |              |
-| G-code delta                     |  984 KB | 3.7x smaller |
-| Deflate                          |  977 KB | 3.7x smaller |
-| G-code delta + deflate (default) |  594 KB | 6.2x smaller |
-
-Compressing it takes about 0.05 s on a MacBook Air M5. Install it with `pipx install gcode-compress` and set it as post-processing script in OrcaSlicer, PrusaSlicer or Bambu Studio, or use [its OrcaSlicer plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed). The printer needs a Marlin with [my changes](#how-fast), which unpack it.
+Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which compresses the G-code in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
 
 ## What you need
 
@@ -55,11 +42,29 @@ A printer with Marlin and an SD card, and one of these boards:
 | BIGTREETECH ESP32E, the same with the antenna on the module                          | `marlink-btt-esp32e`   | Not yet |
 | ESP32 development boards: DevKitC V4, DevKit V1, NodeMCU-32S, Wemos D1 R32 and so on | `marlink-esp32-devkit` | Not yet |
 
-Good to have in Marlin's `Configuration_adv.h`, none of it is required:
+### Good to have in Marlin
 
-- `BINARY_FILE_TRANSFER`: faster uploads, and files arrive complete. Without it, comments are left out, and the preview image with them.
-- `EMERGENCY_PARSER`: cancel a print while it heats, and resume one with its head parked.
-- `LONG_FILENAME_HOST_SUPPORT` and `LONG_FILENAME_WRITE_SUPPORT`: files keep their long names.
+None of it is required. In `Configuration_adv.h`:
+
+| Option                                                      | What it is good for                                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `BINARY_FILE_TRANSFER`                                      | Faster uploads, and files arrive complete. Without it, comments are left out, and the preview image with them |
+| `EMERGENCY_PARSER`                                          | Cancel a print while it heats, and resume one with its head parked                                            |
+| `LONG_FILENAME_HOST_SUPPORT`, `LONG_FILENAME_WRITE_SUPPORT` | Files keep their long names                                                                                   |
+
+With [my changes to Marlin](#how-fast), also these. The values are the ones of my STM32H7 board, with less RAM they have to be smaller:
+
+| Option                                          | What it is good for                                                  |
+| ----------------------------------------------- | -------------------------------------------------------------------- |
+| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI. Only for an STM32H7                                |
+| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                          |
+| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                   |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                               |
+| `BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15`        | Takes deflate from gcode-compress. Needs 44 KB of RAM                |
+| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | The alternative to deflate for boards with less RAM                  |
+| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates. The second one only for an STM32H7 |
+
+And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the official Marlin, up to 8000000 with my changes and an STM32H7.
 
 ## Install
 
@@ -85,9 +90,14 @@ Coming from ESP3D with the `min_spiffs` partitions? Skip the USB: install your b
 
 Never power it from the mainboard and USB at the same time. The pins of the ESP32 only stand 3.3 V, so do not connect them to a 5 V serial port directly. ESP3D's documentation shows [where the pins are on many mainboards](https://esp3d.io/esp3d/version-3x/hardware/).
 
-## Print from Orca Slicer
+## Print from your slicer
 
-In the printer's connection settings, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty. Add [gcode-compress](#smaller-files-with-gcode-compress) for the fastest uploads.
+In the connection settings of the printer, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty.
+
+For the fastest uploads, add [gcode-compress](https://github.com/dbuezas/gcode-compress). It needs a Marlin with [the options for it](#good-to-have-in-marlin).
+
+- **OrcaSlicer:** install [its plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed) and choose it in the process settings, under Others > Slicing Pipeline Plugin.
+- **PrusaSlicer, SuperSlicer and Bambu Studio:** run `pipx install gcode-compress`, and enter the full path of the command as a [post-processing script](https://github.com/dbuezas/gcode-compress#use-it-in-a-slicer).
 
 ## Home Assistant
 
