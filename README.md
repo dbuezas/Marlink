@@ -7,7 +7,7 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
   <img alt="The dashboard: temperatures, controls, files and terminal" src="docs/dashboard-light.png">
 </picture>
 
-- **Uploads in a second.** A 3.66 MB Benchy is on the SD card in 1.2 s, or 0.5 s when packed.
+- **Uploads in a second.** A 3.66 MB Benchy is on the SD card in 1.2 s, or 0.5 s when compressed with [gcode-compress](https://github.com/dbuezas/gcode-compress).
 - **Prints straight from Orca Slicer**, with "Upload and Print".
 - **Home Assistant finds it by itself.** Nothing to install there.
 - **Nothing to set up.** It finds the printer and its baud rate. You only tell it your WiFi.
@@ -18,15 +18,27 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card of my printer (BTT SKR 3, ESP32U module):
 
-| Connection to the printer         | G-code | Packed with [gcode-compress](https://github.com/dbuezas/gcode-compress) |
-| --------------------------------- | -----: | ----------------------------------------------------------------------: |
-| SPI                               |  1.2 s |                                                                   0.5 s |
-| Serial, 8 Mbaud                   |  4.7 s |                                                                   0.9 s |
-| Serial, 8 Mbaud, any Marlin (M28) |   40 s |                                                                       - |
+| Connection to the printer         | G-code | Compressed |
+| --------------------------------- | -----: | ---------: |
+| SPI                               |  1.2 s |      0.5 s |
+| Serial, 8 Mbaud                   |  4.7 s |      0.9 s |
+| Serial, 8 Mbaud, any Marlin (M28) |   40 s |          - |
 
 The last row is calculated from a smaller file. At 115200 baud the serial port itself needs more than 5 minutes for this file, so raise the baud rate if you can.
 
 SPI and big packets need a Marlin with [my changes](https://github.com/MarlinFirmware/Marlin/pull/29171), which are not in the official one yet, and SPI also a mainboard with an STM32H7. Marlink uses the fastest way your printer offers, by itself.
+
+### Smaller files with gcode-compress
+
+[gcode-compress](https://github.com/dbuezas/gcode-compress) is my companion tool that compresses the G-code in the slicer. Marlin unpacks it while it writes, so the file on the SD card is the original, byte for byte.
+
+| 3DBenchy                         |    Size |              |
+| -------------------------------- | ------: | -----------: |
+| G-code                           | 3663 KB |              |
+| G-code delta + heatshrink        |  705 KB | 5.2x smaller |
+| G-code delta + deflate (default) |  594 KB | 6.2x smaller |
+
+Compressing it takes about 0.05 s on a MacBook Air M5. Install it with `pipx install gcode-compress` and set it as post-processing script in OrcaSlicer, PrusaSlicer or Bambu Studio, or use [its OrcaSlicer plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed). Marlin needs `BINARY_FILE_TRANSFER` and the decoders, which are part of the changes above.
 
 ## What you need
 
@@ -59,7 +71,7 @@ Coming from ESP3D with the `min_spiffs` partitions? Skip the USB: install `marli
 
 ## Print from Orca Slicer
 
-In the printer's connection settings, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty.
+In the printer's connection settings, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty. Add [gcode-compress](#smaller-files-with-gcode-compress) for the fastest uploads.
 
 ## Home Assistant
 
