@@ -86,6 +86,8 @@ bool read(const std::string &name, char *buffer, size_t size,
   return true;
 }
 
+bool remove(const std::string &name) { return sd.remove(name.c_str()); }
+
 bool Writer::fail(const char *reason) {
   if (error_.empty()) error_ = reason;
   return false;
@@ -96,14 +98,23 @@ bool Writer::broken(const char *step) {
   return fail(("Writing to the SD card failed (" + std::string(step) + ", " + std::to_string(sd.sdErrorCode()) + ")").c_str());
 }
 
-bool Writer::open(uint32_t atMost) {
+bool Writer::open(const std::string &name, uint32_t expected) {
+  // An empty file takes the name first. Without room for it in the folder (512 entries on FAT16, a long name takes
+  // several), this fails before anything is sent. And finish() cannot fail after it removed the older file.
+  if (!sd.exists(name.c_str())) {
+    if (!file.open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL) || !file.close())
+      return fail("The folder of the SD card is full, or the card does not take this file name");
+    placeholder_ = true;
+  }
+  name_ = name;
   sd.remove(TEMPORARY);
   if (!file.open(TEMPORARY, O_RDWR | O_CREAT | O_TRUNC)) return fail("The SD card cannot be written");
   open_ = true;
   // One piece of the card in a row: then the data goes there in one long write, which is several times faster.
   uint32_t first, last;
-  if (atMost && file.preAllocate(atMost) && file.contiguousRange(&first, &last)) {
-    reserved_ = atMost;
+  expected = (expected + SECTOR - 1) / SECTOR * SECTOR;
+  if (expected && file.preAllocate(expected) && file.contiguousRange(&first, &last)) {
+    reserved_ = expected;
     if (!sd.card()->writeStart(first)) return fail("The SD card cannot be written");
     streaming_ = true;
   }
@@ -111,6 +122,12 @@ bool Writer::open(uint32_t atMost) {
 }
 
 bool Writer::sector(const uint8_t *data) {
+  // Bigger than expected: go on without the reserved piece, which is slower.
+  if (streaming_ && sectors_ * SECTOR + SECTOR > reserved_) {
+    streaming_ = false;
+    if (!sd.card()->writeStop() || !file.truncate(sectors_ * SECTOR)) return broken("more");
+  }
+  sectors_++;
   if (streaming_) {
     // The network only works while this waits, and a card is busy for up to 35 ms at times.
     const uint32_t since = millis();
@@ -123,7 +140,6 @@ bool Writer::sector(const uint8_t *data) {
 
 bool Writer::write(const uint8_t *data, size_t size) {
   if (!error_.empty()) return false;
-  if (streaming_ && written_ + size > reserved_) return fail("The file is bigger than announced");
   while (size) {
     const size_t have = written_ % SECTOR;
     if (!have && size >= SECTOR) {
@@ -139,7 +155,7 @@ bool Writer::write(const uint8_t *data, size_t size) {
   return true;
 }
 
-bool Writer::finish(const std::string &name) {
+bool Writer::finish() {
   if (!error_.empty()) return false;
   if (const size_t have = written_ % SECTOR) {
     memset(rest + have, 0, SECTOR - have);
@@ -150,15 +166,15 @@ bool Writer::finish(const std::string &name) {
     if (!sd.card()->writeStop()) return broken("stop");
   }
   if (!file.truncate(written_) || !file.sync()) return broken("size");
-  sd.remove(name.c_str());
-  if (!file.rename(name.c_str())) return fail("The SD card does not take this file name");
-  open_ = false;
+  if (!sd.remove(name_.c_str()) || !file.rename(name_.c_str())) return broken("name");
+  open_ = placeholder_ = false;
   return file.close() || broken("close");
 }
 
 Writer::~Writer() {
   if (streaming_) sd.card()->writeStop();
   if (open_) file.remove();
+  if (placeholder_) sd.remove(name_.c_str());
 }
 
 }  // namespace card

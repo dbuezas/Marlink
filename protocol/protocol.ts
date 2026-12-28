@@ -82,6 +82,7 @@ export const commands = [
   "pause",
   "resume",
   "cancel",
+  "remove", // a file's path. Only WiFi SD cards do this
   "files", // read the file list again
   "wifi", // network name, newline, password
   "baud", // one of baudRates, or "auto"

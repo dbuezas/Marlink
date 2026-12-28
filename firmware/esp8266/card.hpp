@@ -32,21 +32,24 @@ void list(const std::function<void(const char *path, const char *name, uint32_t 
 bool read(const std::string &name, char *buffer, size_t size,
           const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each);
 
+// Needs a Session.
+bool remove(const std::string &name);
+
 // One new file. An older one with the same name stays until the new one is complete. Needs a Session.
 class Writer {
-  bool open_ = false, streaming_ = false;
-  uint32_t written_ = 0, reserved_ = 0;
-  std::string error_;
+  bool open_ = false, streaming_ = false, placeholder_ = false;
+  uint32_t written_ = 0, reserved_ = 0, sectors_ = 0;
+  std::string name_, error_;
   bool fail(const char *reason);
   bool broken(const char *step);
   bool sector(const uint8_t *data);
 
  public:
   ~Writer();
-  // atMost: the file is not bigger than this.
-  bool open(uint32_t atMost);
+  // Up to the expected size, writing is several times faster.
+  bool open(const std::string &name, uint32_t expected);
   bool write(const uint8_t *data, size_t size);
-  bool finish(const std::string &name);
+  bool finish();
   const std::string &error() const { return error_; }
 };
 

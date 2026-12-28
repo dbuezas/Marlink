@@ -15,6 +15,7 @@
 #include "../core/generated/protocol.hpp"
 #include "../core/multipart.hpp"
 #include "card.hpp"
+#include "unpack.hpp"
 
 // Another name than that of the ESP32 version: a printer can have both.
 #define CARD_NAME DEVICE_NAME "-sd"
@@ -37,9 +38,11 @@ alignas(4) char buffer[4096];
 
 // ---- Network ----
 
-// The library's window is 4 packets, which with the usual 10 ms of WiFi delay allows 0.5 MB/s. This one allows more than
-// twice that. It takes RAM only while data waits, but then 1.6 KB per packet: 20 leave some 10 KB free.
-constexpr uint16_t WINDOW = 20 * TCP_MSS;
+// In packets. The library's 4 allow 0.5 MB/s, with the usual 10 ms of WiFi delay, and 20 more than twice that. A window
+// takes RAM only while data waits, but then 1.6 KB per packet. 20 leave some 10 KB free, so only plain uploads get them:
+// unpacking needs the RAM, and an update writes to the flash so slowly that data always waits.
+constexpr uint32_t WINDOW = 8, WINDOW_PLAIN = 20;
+uint32_t window = WINDOW * TCP_MSS;
 void widen(WiFiClient &client, bool wide = true) {
   for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
     if (pcb->local_port != client.localPort() || pcb->remote_port != client.remotePort() ||
@@ -47,10 +50,10 @@ void widen(WiFiClient &client, bool wide = true) {
       continue;
     // Closing with another window than the library's looks to it like data that nobody read: it would reset the connection.
     const uint32_t waiting = client.available();
-    pcb->rcv_wnd = wide ? WINDOW - std::min<uint32_t>(waiting, WINDOW) : TCP_WND;
+    pcb->rcv_wnd = wide ? window - std::min(waiting, window) : TCP_WND;
     if (!wide) return;
     const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;
-    if (pcb->rcv_wnd >= announced + 2 * TCP_MSS || (!waiting && announced < WINDOW / 2)) {
+    if (pcb->rcv_wnd >= announced + 2 * TCP_MSS || (!waiting && announced < window / 2)) {
       pcb->rcv_ann_wnd = pcb->rcv_wnd;
       tcp_ack_now(pcb);
       tcp_output(pcb);
@@ -121,6 +124,14 @@ bool foreign(const Request &request) {
   return !origin.empty() && origin != "http://" + request.header("Host");
 }
 
+// FAT does not take these characters.
+std::string cardName(std::string name) {
+  name.erase(0, name.find_last_of("/\\") + 1);
+  for (char &c : name)
+    if (uint8_t(c) < 0x20 || c == 0x7F || strchr("|<>^+=?/[];:,*\"\\", c)) c = '_';
+  return name;
+}
+
 // ---- Dashboards ----
 
 // A message can go in parts: the first one says that it is text, the last one that it is complete.
@@ -189,6 +200,11 @@ void join(std::string_view text) {
 void onMessage(std::string_view text) {
   if (text == "files") filesWanted = true;
   if (text.substr(0, 5) == "wifi ") join(text.substr(5));
+  if (text.substr(0, 7) == "remove ") {
+    const card::Session session;
+    if (session.error().empty()) card::remove(cardName(std::string(text.substr(7))));
+    filesWanted = true;
+  }
 }
 
 void openDashboard(Request &request) {
@@ -225,44 +241,81 @@ void readDashboard(WiFiClient &client) {
 
 // ---- Requests ----
 
-// FAT does not take these characters.
-std::string cardName(std::string name) {
-  name.erase(0, name.find_last_of("/\\") + 1);
-  for (char &c : name)
-    if (uint8_t(c) < 0x20 || c == 0x7F || strchr("|<>^+=?/[];:,*\"\\", c)) c = '_';
-  return name;
-}
-
+// size: the bytes to receive, or a few more.
 template <class Read>
-std::string save(const std::string &wanted, uint32_t atMost, Read read) {
+std::string save(const std::string &wanted, uint32_t size, Read read) {
   const std::string name = cardName(wanted);
   if (name.empty()) return "The file has no name";
+  // Fills a buffer as far as possible. Negative: the connection was lost.
+  const auto fill = [&read](char *to, size_t count) {
+    size_t have = 0;
+    while (have < count) {
+      const int got = read(to + have, count - have);
+      if (got < 0) return -1;
+      if (!got) break;
+      have += got;
+    }
+    return int(have);
+  };
+  char start[marlink::Packing::HEADER];
+  const int begun = fill(start, sizeof start);
+  if (begun < 0) return "The connection was lost";
+  const auto packing = marlink::Packing::of({start, size_t(begun)});
+  marlink::Unpacker unpacker;
+  if (const auto error = unpacker.start(packing); !error.empty()) return error;
+
   const card::Session session;
   if (!session.error().empty()) return session.error();
   card::Writer writer;
-  if (!writer.open(atMost)) return writer.error();
+  constexpr uint32_t USUAL_PACKING = 10;  // G-code gets 4 to 8 times smaller. More than this works too, but slower
+  if (!writer.open(name, packing.compressor ? size * USUAL_PACKING : size)) return writer.error();
   state.job.status = marlink::State::Job::Status::uploading;
   state.job.file = name;
-  state.job.total = atMost;
+  state.job.total = size;
   state.job.done = 0;
+
   // Whole sectors at even addresses: anything else goes to the card byte by byte.
-  uint32_t shownAt = 0;
-  for (bool more = true; more;) {
-    size_t have = 0;
-    while (more && have < sizeof buffer) {
-      const int got = read(buffer + have, sizeof buffer - have);
-      if (got < 0) return "The connection was lost";
-      have += got;
-      more = got > 0;
+  size_t have = 0;
+  const auto flush = [&] { return writer.write(reinterpret_cast<uint8_t *>(buffer), std::exchange(have, 0)); };
+  const auto put = [&](const uint8_t *data, size_t count) {
+    while (count) {
+      const size_t part = std::min(count, sizeof buffer - have);
+      memcpy(buffer + have, data, part);
+      have += part, data += part, count -= part;
+      if (have == sizeof buffer && !flush()) return false;
     }
-    if (!writer.write(reinterpret_cast<uint8_t *>(buffer), have)) return writer.error();
-    state.job.done += have;
-    if (millis() - shownAt > 250) {
-      shownAt = millis();
-      broadcast(stateMessage());
+    return true;
+  };
+  auto show = [shownAt = uint32_t(0)](size_t received) mutable {
+    state.job.done += received;
+    if (millis() - shownAt < 250) return;
+    shownAt = millis();
+    broadcast(stateMessage());
+  };
+  if (packing.compressor) {
+    char packed[512];
+    for (;;) {
+      const int got = read(packed, sizeof packed);
+      if (got < 0) return "The connection was lost";
+      if (!got) break;
+      if (!unpacker.add(reinterpret_cast<uint8_t *>(packed), got, put))
+        return writer.error().empty() ? "The compressed file is damaged" : writer.error();
+      show(got);
+    }
+    if (!unpacker.complete()) return "The compressed file is not complete";
+  } else {
+    window = WINDOW_PLAIN * TCP_MSS;
+    put(reinterpret_cast<uint8_t *>(start), begun);
+    for (;;) {
+      const int got = fill(buffer + have, sizeof buffer - have);
+      if (got < 0) return "The connection was lost";
+      if (!got) break;
+      have += got;
+      if (!flush()) return writer.error();
+      show(got);
     }
   }
-  return writer.finish(name) ? "" : writer.error();
+  return flush() && writer.finish() ? "" : writer.error();
 }
 
 void upload(Request &request) {
@@ -376,6 +429,7 @@ void serve(WiFiClient client) {
     request.path.erase(mark);
   }
   if (request.path.compare(0, 2, "//") == 0) request.path.erase(0, 1);
+  window = WINDOW * TCP_MSS;
   request.left = strtoul(request.header("Content-Length").c_str(), nullptr, 10);
   const std::string &path = request.path;
   const auto json = [&](const char *body) { request.answer("200 OK", "application/json", body); };

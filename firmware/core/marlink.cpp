@@ -493,6 +493,7 @@ void Marlink::onClientMessage(std::string_view message) {
     case Command::baud:
       chooseBaudRate(argument);
       break;
+    case Command::remove:  // only the dashboard of a WiFi SD card offers it
     case Command::unknown:
       break;
   }
