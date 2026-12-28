@@ -18,11 +18,14 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
 
-| Connection to the printer | Marlin                                                                 | G-code | Compressed |
-| ------------------------- | ---------------------------------------------------------------------- | -----: | ---------: |
-| SPI                       | [with my changes](https://github.com/MarlinFirmware/Marlin/pull/29171) |  1.2 s |      0.5 s |
-| Serial, 8 Mbaud           | [with my changes](https://github.com/MarlinFirmware/Marlin/pull/29171) |  4.7 s |      0.9 s |
-| Serial, 8 Mbaud           | any                                                                    |   36 s |          - |
+| Each row adds to the one above                                                |      Time |                |
+| ----------------------------------------------------------------------------- | --------: | -------------: |
+| Serial at 8 Mbaud, any Marlin                                                 |      36 s |                |
+| + [my changes to Marlin](https://github.com/MarlinFirmware/Marlin/pull/29171) |     4.7 s |      8x faster |
+| + SPI instead of serial                                                       |     1.2 s |     30x faster |
+| + [gcode-compress](#smaller-files-with-gcode-compress)                        | **0.5 s** | **70x faster** |
+
+No SPI on your mainboard? Over serial, gcode-compress brings the 4.7 s down to 0.9 s.
 
 Marlink uses the fastest way your printer offers, by itself. My changes are not in the official Marlin yet, and SPI needs a mainboard with an STM32H7. Over serial, the baud rate is the limit: 115200 baud carries at most 11.5 KB per second.
 
