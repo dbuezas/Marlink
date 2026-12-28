@@ -62,7 +62,7 @@ class Spi {
     constexpr auto &pins = board::pins;
     if (pins.spiReady < 0) return;
     gpio_config_t ready = {};
-    ready.pin_bit_mask = 1ULL << pins.spiReady;
+    ready.pin_bit_mask = 1ULL << std::max(pins.spiReady, 0);
     ready.mode = GPIO_MODE_INPUT;
     ready.pull_down_en = GPIO_PULLDOWN_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&ready));

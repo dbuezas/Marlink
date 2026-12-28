@@ -24,7 +24,7 @@ This is the most important rule for the code. Every fact lives in one place, and
 - Everything in the repository is in English: code, comments, documentation, commits.
 - A new option needs a strong reason. A good default for everybody is better.
 - Never lock anybody out. A new firmware runs on trial, and the old one comes back unless the new one can be reached over the network (`firmware/esp32/guard.cpp`). The offsets in `firmware/partitions.csv` never change.
-- Board pins go in `firmware/esp32/pins.hpp`, never in the instructions for users.
+- Users choose a board, never pins. To add one: its name in `firmware/boards.h`, its pins in `firmware/esp32/pins.hpp`, and a line in the table of the README. Say whether you tested it.
 - Code about Marlin goes in `firmware/core/`, without platform code, so that it runs on every board and in the tests.
 - The web UI has a budget of 50 KB gzipped, and the build fails above it. Think twice before adding a dependency.
 - Solid stays at 1.9: version 2 is about 11 KB bigger, for features Marlink does not need.

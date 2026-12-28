@@ -9,7 +9,7 @@ struct Pins {
   int spiClock = -1, spiData = -1, spiSelect = -1, spiReady = -1;
 };
 
-#if BOARD == BOARD_BTT_ESP32U
+#if BOARD == BOARD_BTT_ESP32U || BOARD == BOARD_BTT_ESP32E
 inline constexpr Pins pins{.uart = 0, .tx = 1, .rx = 3, .spiClock = 18, .spiData = 23, .spiSelect = 5, .spiReady = 4};
 #elif BOARD == BOARD_ESP32_DEVKIT
 inline constexpr Pins pins{.uart = 0, .tx = 1, .rx = 3};

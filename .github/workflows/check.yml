@@ -36,3 +36,7 @@ jobs:
       - run: pip install platformio
       - run: bun install --frozen-lockfile
       - run: bun run build:esp32
+      # A board without SPI, which nobody has tested yet: at least it builds.
+      - run: bun run build:esp32
+        env:
+          PLATFORMIO_BUILD_FLAGS: -DBOARD=BOARD_ESP32_DEVKIT
