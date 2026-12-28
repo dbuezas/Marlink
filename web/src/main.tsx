@@ -2,6 +2,7 @@ import "./style.css";
 import { type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { data, online, send } from "./connection.ts";
+import { Controls } from "./controls.tsx";
 import { Files } from "./files.tsx";
 import { Job } from "./job.tsx";
 import { Setup } from "./setup.tsx";
@@ -18,7 +19,8 @@ function Dashboard(props: { state: State }): JSX.Element {
   return (
     <main classList={{ stale: !online() || !props.state.connected }}>
       <Job job={props.state.job} />
-      <Temperatures heaters={props.state.heaters} />
+      <Temperatures heaters={props.state.heaters} busy={props.state.job.status !== "none"} />
+      <Controls disabled={!props.state.connected || props.state.job.status !== "none"} />
       <Files files={data.files} busy={props.state.job.status !== "none"} />
       <Terminal />
     </main>

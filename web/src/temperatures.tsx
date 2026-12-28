@@ -1,4 +1,4 @@
-import { For, type JSX } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import type { State } from "../../protocol/protocol.ts";
 import { send } from "./connection.ts";
 
@@ -15,16 +15,25 @@ function setTarget(id: string, degrees: number): string | undefined {
   return /^T\d$/.test(id) ? `M104 ${id} S${degrees}` : undefined;
 }
 
-export function Temperatures(props: { heaters: Heater[] }): JSX.Element {
+export function Temperatures(props: { heaters: Heater[]; busy: boolean }): JSX.Element {
   const change = ({ id, target }: Heater, input: HTMLInputElement) => {
     const gcode = setTarget(id, Math.max(0, Math.round(input.valueAsNumber || 0)));
     input.value = String(target); // what the printer says, until it says something else
     if (gcode) send("gcode", gcode);
     input.blur();
   };
+  const coolDown = () => {
+    const off = props.heaters.map(({ id }) => setTarget(id, 0)).filter(Boolean);
+    send("gcode", off.join("\n"));
+  };
   return (
     <section>
-      <h2>Temperatures</h2>
+      <div class="row">
+        <h2>Temperatures</h2>
+        <Show when={!props.busy && props.heaters.some(({ target }) => target > 0)}>
+          <button onClick={coolDown}>Cool down</button>
+        </Show>
+      </div>
       <For each={props.heaters}>
         {(heater) => (
           <label class="row heater" classList={{ on: heater.target > 0 }}>

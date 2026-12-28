@@ -72,6 +72,9 @@ section {
 .wide {
   grid-column: 1 / -1;
 }
+.tall {
+  grid-row: span 2;
+}
 button,
 input {
   min-height: 36px;
@@ -152,4 +155,50 @@ pre {
 }
 .sent {
   color: var(--accent);
+}
+fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.steps {
+  display: flex;
+  gap: 8px;
+}
+.steps button {
+  flex: 1;
+  padding: 0 4px;
+}
+.steps button,
+.pad button {
+  margin: 0;
+}
+.pad {
+  display: grid;
+  grid-template: ". yp . zp" 48px "xm h xp ." 48px ". ym . zm" 48px / 1fr 1fr 1fr 1fr;
+  gap: 8px;
+}
+.pad .X {
+  grid-area: xp;
+}
+.pad .X- {
+  grid-area: xm;
+}
+.pad .Y {
+  grid-area: yp;
+}
+.pad .Y- {
+  grid-area: ym;
+}
+.pad .Z {
+  grid-area: zp;
+}
+.pad .Z- {
+  grid-area: zm;
+}
+.pad .home {
+  grid-area: h;
 }
