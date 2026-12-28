@@ -2,6 +2,7 @@
 #pragma once
 #include <string>
 
+#include "../core/octoprint.hpp"
 #include "../core/upload.hpp"
 
 namespace printer {
@@ -10,6 +11,8 @@ void start(bool setup);
 
 void clientConnected();
 void clientMessage(std::string message);
+// Answers a request of OctoPrint's API.
+marlink::Response octoprint(const char *method, std::string_view path, const std::string &body);
 
 // One upload at a time, from one task: startUpload, then freeBlock and add for the data, finishUpload, uploadResult.
 // Returns the size for the blocks, or 0 if there is no upload: uploadResult() says why.

@@ -3,13 +3,16 @@
 //   in:  S serial data, C client message, N client connected, T the clock in ms
 //        U start an upload (name, size, 1 to print it, first bytes in hex), D a block of it in hex, E its end, X cancel it
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
+//        H a request of OctoPrint's API: method, path, body
 //   out: S serial data, B broadcast, R next baud rate, W wifi settings
 //        P a packet in hex, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
+//        H the response: status, body
 //        M the file found: name, print, size of the last read, contents in hex
 #include <iostream>
 
 #include "../core/marlink.hpp"
 #include "../core/multipart.hpp"
+#include "../core/octoprint.hpp"
 
 static std::string escape(std::string_view text) {
   std::string out;
@@ -82,6 +85,7 @@ struct Host : marlink::Platform {
   }
   void uploadReady(size_t blockSize) override { frame('Y', std::to_string(blockSize)); }
   void uploadEnded(std::string_view error) override { frame('O', error); }
+  std::string deviceId() override { return "host"; }
   void nextBaudRate() override { frame('R', ""); }
   void broadcast(const std::string &json) override { frame('B', json); }
   void setWifi(std::string_view name, std::string_view password) override {
@@ -104,6 +108,13 @@ int main(int argc, char **argv) {
         const size_t name = data.find('\n'), size = data.find('\n', name + 1);
         core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data[size + 1] == '1',
                          marlink::Packing::of(fromHex(data.substr(size + 3))));
+        break;
+      }
+      case 'H': {
+        const size_t path = data.find('\n'), body = data.find('\n', path + 1);
+        const auto response =
+            marlink::octoprint(core, data.substr(0, path), data.substr(path + 1, body - path - 1), data.substr(body + 1));
+        Host::frame('H', std::to_string(response.status) + "\n" + response.json);
         break;
       }
       case 'M': Host::frame('M', parseMultipart(data)); break;

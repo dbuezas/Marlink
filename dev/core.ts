@@ -19,6 +19,7 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
   // The upload that runs, if any: same steps as the web server's in firmware/esp32/web.cpp.
   let ready = Promise.withResolvers<number>();
   let ended = Promise.withResolvers<string>();
+  const responses: ((response: { status: number; body: string }) => void)[] = [];
   const flow = { blocks: 0, over: false };
   let released = Promise.withResolvers<void>();
   const frame = (type: string, data = "") => {
@@ -37,7 +38,10 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
         if (line[0] === "S") events.serial(data);
         else if (line[0] === "B") events.broadcast(data);
         else if (line[0] === "P") events.packet?.(Uint8Array.fromHex(data));
-        else if (line[0] === "M") events.multipart?.(data);
+        else if (line[0] === "H") {
+          const end = data.indexOf("\n");
+          responses.shift()?.({ status: Number(data.slice(0, end)), body: data.slice(end + 1) });
+        } else if (line[0] === "M") events.multipart?.(data);
         else if (line[0] === "Y") ready.resolve(Number(data));
         else if (line[0] === "O") {
           ended.resolve(data);
@@ -75,8 +79,16 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
     return ended.promise;
   }
 
+  /** A request of OctoPrint's API. */
+  const octoprint = (method: string, path: string, body = "") =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      responses.push(resolve);
+      frame("H", `${method}\n${path}\n${body}`);
+    });
+
   return {
     upload,
+    octoprint,
     multipart: (boundary: string, piece: number, body: Uint8Array) =>
       frame("M", `${boundary}\n${piece}\n${body.toHex()}`),
     cancelUpload: (reason: string) => frame("X", reason),

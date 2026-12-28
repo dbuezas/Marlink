@@ -130,6 +130,7 @@ export class FakeMarlin {
       }
     } else if (code === "M25") this.#printing = false;
     else if (code === "M524") this.#finish();
+    else if (code === "M31") out.push("echo:Print time: 1h 2m 3s");
     else if (line === "M27 C")
       out.push(
         this.#selected

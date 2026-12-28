@@ -10,6 +10,11 @@ const NAMES = {
   uploading: "Uploading to the SD card",
 } satisfies Record<State["job"]["status"], string>;
 
+function duration(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 export function Job(props: { job: State["job"] }): JSX.Element {
   const percent = () => (props.job.total ? (100 * props.job.done) / props.job.total : 0);
   return (
@@ -21,7 +26,10 @@ export function Job(props: { job: State["job"] }): JSX.Element {
         </div>
         <progress max="100" value={percent()} />
         <div class="row">
-          <span class="muted">{NAMES[props.job.status]}</span>
+          <span class="muted">
+            {NAMES[props.job.status]}
+            <Show when={props.job.left > 0}>, {duration(props.job.left)} left</Show>
+          </span>
           <span>
             <Show when={props.job.status === "printing"}>
               <button onClick={() => send("pause")}>Pause</button>

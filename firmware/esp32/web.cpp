@@ -253,11 +253,26 @@ static esp_err_t upload(httpd_req_t *request) {
   return refuse(request, "Out of memory");
 }
 
-// The part of OctoPrint's API that slicers use to send files: this, and an upload to /api/files/local. They check that
-// the text starts with "OctoPrint".
-static esp_err_t octoprintVersion(httpd_req_t *request) {
+// OctoPrint's API, except for the upload of files.
+template <httpd_method_t method>
+static esp_err_t octoprint(httpd_req_t *request) {
+  constexpr bool post = method == HTTP_POST;
+  if (post && foreign(request)) return refuse(request, "Not from this page");
+  if (request->content_len > 1024) return refuse(request, "Too long");
+  std::string body(request->content_len, '\0');
+  for (size_t have = 0; have < body.size();) {
+    const int got = httpd_req_recv(request, body.data() + have, body.size() - have);
+    if (got <= 0) return ESP_FAIL;
+    have += got;
+  }
+  const std::string_view uri = request->uri;
+  const auto response = printer::octoprint(post ? "POST" : "GET", uri.substr(0, uri.find('?')), body);
+  const std::string status = std::to_string(response.status);
+  httpd_resp_set_status(request, status.c_str());
+  if (!response.location.empty()) httpd_resp_set_hdr(request, "Location", response.location.c_str());
   httpd_resp_set_type(request, "application/json");
-  return httpd_resp_sendstr(request, R"({"api":"0.1","server":"1.10.0","text":"OctoPrint API of Marlink"})");
+  guard::served();
+  return httpd_resp_send(request, response.json.data(), response.json.size());
 }
 
 static void route(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *), bool webSocket = false) {
@@ -308,6 +323,8 @@ void start() {
   config.max_open_sockets = MAX_CLIENTS;
   config.lru_purge_enable = true;
   config.open_fn = onOpen;
+  config.uri_match_fn = httpd_uri_match_wildcard;
+  config.max_uri_handlers = 16;
   config.stack_size = 6144;
   config.send_wait_timeout = 2;  // a client that went away must not hold up the others for long
   ESP_ERROR_CHECK(httpd_start(&server, &config));
@@ -316,8 +333,11 @@ void start() {
   route("/device", HTTP_GET, device);
   route("/update", HTTP_POST, update);
   route("/upload", HTTP_POST, upload);
-  route("/api/version", HTTP_GET, octoprintVersion);
   route("/api/files/local", HTTP_POST, upload);
+  for (const auto path : {"/api/*", "//api/*", "/plugin/*"}) {
+    route(path, HTTP_GET, octoprint<HTTP_GET>);
+    route(path, HTTP_POST, octoprint<HTTP_POST>);
+  }
 }
 
 // Messages on their way to the clients. The server's own queue is short, so one job there sends all of them.

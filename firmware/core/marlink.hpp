@@ -19,6 +19,8 @@ class Platform : public Upload::Port {
   virtual void nextBaudRate() = 0;
   // To every connected web client.
   virtual void broadcast(const std::string &json) = 0;
+  // The same for ever, different for every device, like a UUID.
+  virtual std::string deviceId() = 0;
   virtual void setWifi(std::string_view name, std::string_view password) = 0;
 };
 
@@ -35,6 +37,10 @@ class Marlink : private Upload::Port {
   void startUpload(std::string_view name, uint32_t size, bool print, Packing packing);
   void cancelUpload(std::string_view reason);
   Upload &upload() { return upload_; }
+
+  // The state as everybody sees it.
+  State shown() const;
+  std::string deviceId() { return platform_.deviceId(); }
 
   // Call it often (every 10 ms or so) with a millisecond clock.
   void tick(uint32_t now);
@@ -100,6 +106,10 @@ class Marlink : private Upload::Port {
   bool pausedAtKnown_ = false;
   uint32_t pausedAt_ = 0;
   bool fileAsked_ = false;
+  // The print's time is counted here. Marlin is asked only about a print that was running before I came: its answer to
+  // M31 also covers the message on the printer's screen.
+  bool jobKnown_ = false;
+  uint32_t printingMs_ = 0;
 
   // The last state sent. Comparing with it is the only change detection.
   std::string published_;

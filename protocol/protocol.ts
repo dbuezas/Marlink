@@ -50,6 +50,9 @@ export const stateFields = {
     file: text(128),
     done: count,
     total: count,
+    /** Seconds of printing so far, without pauses, and a guess of the seconds left. 0: not known. */
+    elapsed: count,
+    left: count,
   }),
 } as const satisfies Fields;
 

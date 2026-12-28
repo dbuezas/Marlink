@@ -6,6 +6,7 @@
 
 #include "../Configuration.h"
 #include "esp_event.h"
+#include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
@@ -17,6 +18,14 @@
 #include "nvs_flash.h"
 
 namespace wifi {
+
+std::string deviceId() {
+  uint8_t mac[6];
+  ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_STA));
+  char id[37];
+  snprintf(id, sizeof id, "6d61726c-696e-4b00-8000-%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return id;
+}
 
 static std::atomic<bool> isOnline{false};
 bool online() { return isOnline; }
@@ -106,6 +115,10 @@ bool start() {
   ESP_ERROR_CHECK(mdns_init());
   ESP_ERROR_CHECK(mdns_hostname_set(DEVICE_NAME));
   mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+  // Home Assistant finds OctoPrint this way, and offers to add it.
+  const std::string id = deviceId();
+  mdns_txt_item_t text[] = {{"path", "/"}, {"uuid", id.c_str()}, {"api", "0.1"}, {"version", "1.10.0"}};
+  mdns_service_add("Marlink", "_octoprint", "_tcp", 80, text, std::size(text));
   return setup;
 }
 

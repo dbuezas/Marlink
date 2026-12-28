@@ -35,6 +35,10 @@ const server = Bun.serve({
       const error = await core.upload(name, await request.bytes(), searchParams.has("print"));
       return new Response(error || "Uploaded", { status: error ? 409 : 200 });
     }
+    if (/^\/+(api|plugin)\//.test(pathname)) {
+      const { status, body } = await core.octoprint(request.method, pathname, await request.text());
+      return new Response(body || null, { status });
+    }
     if (pathname !== "/") return new Response("Not found", { status: 404 });
     // A new process for each build, so changes are never cached.
     const build = Bun.spawnSync(["bun", "web/build.ts"], { cwd: `${import.meta.dir}/..` });

@@ -47,6 +47,20 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
 uint32_t toCount(std::string_view text) { return strtoul(std::string(text).c_str(), nullptr, 10); }
 
+// "1d 2h 3m 4s"
+uint32_t toSeconds(std::string_view text) {
+  uint32_t seconds = 0, number = 0;
+  for (const char c : text) {
+    if (isDigit(c)) {
+      number = number * 10 + (c - '0');
+      continue;
+    }
+    seconds += number * (c == 'y' ? 31536000 : c == 'd' ? 86400 : c == 'h' ? 3600 : c == 'm' ? 60 : c == 's' ? 1 : 0);
+    if (c != ' ') number = 0;
+  }
+  return seconds;
+}
+
 // Marlin's emergency parser acts on these at once, even when it is busy.
 bool isEmergency(std::string_view gcode) {
   for (const auto code : {"M108", "M112", "M410", "M876"})
@@ -117,7 +131,11 @@ void Marlink::onLine(std::string_view line) {
     binaryTransfer_ = line.back() == '1';
   else if (startsWith(line, "Cap:LFN_WRITE:"))
     longNames_ = line.back() == '1';
+  else if (contains(line, "Print time: "))
+    printingMs_ = toSeconds(between(line, "Print time: ", "\n")) * 1000;
   else if (contains(line, "SD printing byte ")) {
+    if (!jobKnown_) send("M31", true);
+    jobKnown_ = true;
     const auto position = between(line, "SD printing byte ", "/");
     state_.job.done = toCount(position);
     state_.job.total = toCount(between(line, "/", " "));
@@ -134,6 +152,8 @@ void Marlink::onLine(std::string_view line) {
   } else if (contains(line, "Not SD printing") || contains(line, "Done printing file")) {
     state_.job = {};
     fileAsked_ = false;
+    jobKnown_ = true;
+    printingMs_ = 0;
     jobAt_ = now_;
   } else if (startsWith(line, "Current file: ")) {
     const auto names = between(line, "Current file: ", "\n");
@@ -228,6 +248,8 @@ void Marlink::forgetPrinter() {
   state_.setup = setup;
   queue_.clear();  // an old "print" must not start when the printer comes back
   binaryTransfer_ = longNames_ = false;
+  printingMs_ = 0;
+  jobKnown_ = false;
   inFlight_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
 }
 
@@ -277,7 +299,7 @@ void Marlink::poll() {
     send("M115", true);
   } else if (now_ - heatersAt_ >= REFRESH_MS)
     send("M105", true);
-  else if (now_ - jobAt_ >= REFRESH_MS)
+  else if (!jobKnown_ || now_ - jobAt_ >= REFRESH_MS)
     send("M27", true);
   else if (state_.job.status != State::Job::Status::none && !fileAsked_) {
     fileAsked_ = true;
@@ -382,19 +404,28 @@ void Marlink::publishFiles() {
   platform_.broadcast(json.str());
 }
 
+State Marlink::shown() const {
+  State shown = state_;
+  auto &job = shown.job;
+  if (uploading()) {
+    job.status = State::Job::Status::uploading;
+    job.file = request_->name;
+    job.done = upload_.active() ? upload_.acknowledged() : 0;
+    job.total = request_->size;
+  } else if (job.status != State::Job::Status::none) {
+    job.elapsed = printingMs_ / 1000;
+    // Too early, most of the time so far was heating, which says nothing about the rest.
+    if (job.elapsed >= 60 && job.done > job.total / 50) job.left = uint64_t(job.elapsed) * (job.total - job.done) / job.done;
+  }
+  return shown;
+}
+
 void Marlink::publish() {
   if (now_ - publishedAt_ < PUBLISH_MS) return;
-  State shown = state_;
-  if (uploading()) {
-    shown.job.status = State::Job::Status::uploading;
-    shown.job.file = request_->name;
-    shown.job.done = upload_.active() ? upload_.acknowledged() : 0;
-    shown.job.total = request_->size;
-  }
   Json json;
   json.open('{');
   json.key("state");
-  json.value(shown);
+  json.value(shown());
   json.close('}');
   if (json.str() == published_) return;
   published_ = std::move(json.str());
@@ -403,6 +434,7 @@ void Marlink::publish() {
 }
 
 void Marlink::tick(uint32_t now) {
+  if (state_.job.status == State::Job::Status::printing) printingMs_ += now - now_;
   now_ = now;
   poll();
   publish();

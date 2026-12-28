@@ -11,13 +11,19 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 - Updates over WiFi. A new firmware that crashes or cannot be reached is replaced by the previous one by itself.
 
-Next: uploads to a Marlin without `BINARY_FILE_TRANSFER`, Home Assistant.
+Next: uploads to a Marlin without `BINARY_FILE_TRANSFER`.
 
 ## Print from Orca Slicer
 
 In the printer's connection settings, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty.
 
 Marlin needs `BINARY_FILE_TRANSFER` in `Configuration_adv.h`. With `LONG_FILENAME_WRITE_SUPPORT`, files keep their long names.
+
+## Home Assistant
+
+Home Assistant finds Marlink by itself, as **OctoPrint**: open Settings > Devices & services and add the discovered device. It asks for a user name, any name will do. Nothing else to install.
+
+You get the temperatures, the state and progress of the print, its start and finish time, controls for the temperatures, and buttons to pause, resume and cancel. Home Assistant updates them every 30 seconds. The buttons to restart or shut down OctoPrint do nothing.
 
 ## Update
 

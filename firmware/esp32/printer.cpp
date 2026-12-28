@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "pins.hpp"
 #include "web.hpp"
@@ -108,6 +109,7 @@ struct Board : marlink::Platform {
     uart_flush_input(UART);
   }
   void broadcast(const std::string &json) override { web::broadcast(json); }
+  std::string deviceId() override { return wifi::deviceId(); }
   void setWifi(std::string_view name, std::string_view password) override { wifi::configure(name, password); }
 
   void sendPacket(const uint8_t *packet, size_t size) override {
@@ -202,6 +204,17 @@ void clientConnected() {
 }
 void clientMessage(std::string message) {
   post([message = std::move(message)](auto &core) { core.onClientMessage(message); });
+}
+
+marlink::Response octoprint(const char *method, std::string_view path, const std::string &body) {
+  static const SemaphoreHandle_t done = xSemaphoreCreateBinary();  // only the web server's task comes here
+  marlink::Response response;
+  post([&](auto &core) {
+    response = marlink::octoprint(core, method, path, body);
+    xSemaphoreGive(done);
+  });
+  xSemaphoreTake(done, portMAX_DELAY);
+  return response;
 }
 
 size_t startUpload(const std::string &name, uint32_t size, bool print, marlink::Packing packing) {

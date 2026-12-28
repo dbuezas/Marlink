@@ -1,58 +1,7 @@
-import { afterEach, expect, test } from "bun:test";
-import { startCore } from "../dev/core.ts";
+import { expect, test } from "bun:test";
 import { FakeMarlin } from "../dev/fake-marlin.ts";
-import type { Message, PrinterFile, State } from "../protocol/protocol.ts";
-
-let running: ReturnType<typeof startCore> | undefined;
-afterEach(() => running?.stop());
-
-/** The core with a pretend printer and a clock that only moves when told to. */
-function setUp({ on = true, setup = false } = {}) {
-  const seen = {
-    state: undefined as State | undefined,
-    files: undefined as PrinterFile[] | undefined,
-    log: [] as string[],
-    sent: [] as string[],
-    baudChanges: 0,
-    wifi: undefined as [string, string] | undefined,
-  };
-  const printer = {
-    on,
-    marlin: new FakeMarlin((text) => c.serial(text)),
-  };
-  const c = startCore(
-    {
-      serial(data) {
-        seen.sent.push(data.trim());
-        if (printer.on) printer.marlin.receive(data);
-      },
-      broadcast(json) {
-        const message = JSON.parse(json) as Message;
-        if ("state" in message) seen.state = message.state;
-        else if ("files" in message) seen.files = message.files;
-        else seen.log.push(message.log);
-      },
-      packet: (data) => printer.on && printer.marlin.packet(data),
-      nextBaudRate: () => seen.baudChanges++,
-      wifi: (...settings) => (seen.wifi = settings),
-    },
-    { setup },
-  );
-  running = c;
-  let now = 0;
-  /** Let time pass until the condition holds. */
-  async function until(condition: () => unknown, limitSeconds = 60) {
-    const end = now + limitSeconds * 1000;
-    while (!condition()) {
-      if (now > end) throw new Error(`Not within ${limitSeconds} s: ${condition}`);
-      now += 100;
-      if (printer.on) printer.marlin.advance(0.1);
-      c.tick(now);
-      await Bun.sleep(1);
-    }
-  }
-  return { core: c, seen, printer, until };
-}
+import type { State } from "../protocol/protocol.ts";
+import { setUp } from "./printer.ts";
 
 const job = (seen: { state?: State }) => seen.state?.job.status;
 
