@@ -277,8 +277,10 @@ void update(Request &request) {
 void sendFile(Request &request, const std::string &path) {
   bool started = false;
   const std::string error = card::read(path, buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
-    if (!std::exchange(started, true))
+    if (!std::exchange(started, true)) {
+      sendAhead(request.client);
       request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", total);
+    }
     return request.client.write(data, size) == size;
   });
   if (!started) request.answer(error.empty() ? "200 OK" : "404 Not Found", "text/plain", error);

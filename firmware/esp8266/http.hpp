@@ -14,24 +14,33 @@ inline constexpr uint32_t PATIENCE_MS = 5000;
 // writes to the flash so slowly that data always waits.
 inline constexpr uint32_t WINDOW = 8, WINDOW_UPLOAD = 20;
 inline uint32_t window = WINDOW * TCP_MSS;
+inline tcp_pcb *connectionOf(WiFiClient &client) {
+  for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next)
+    if (pcb->local_port == client.localPort() && pcb->remote_port == client.remotePort() &&
+        ip_addr_get_ip4_u32(&pcb->remote_ip) == uint32_t(client.remoteIP()))
+      return pcb;
+  return nullptr;
+}
+
 inline void widen(WiFiClient &client, bool wide = true) {
-  for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
-    if (pcb->local_port != client.localPort() || pcb->remote_port != client.remotePort() ||
-        ip_addr_get_ip4_u32(&pcb->remote_ip) != uint32_t(client.remoteIP()))
-      continue;
-    // Closing with another window than the library's looks to it like data that nobody read: it would reset the connection.
-    const uint32_t waiting = client.available();
-    pcb->rcv_wnd = wide ? window - std::min(waiting, window) : TCP_WND;
-    if (!wide) return;
-    const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;
-    // Not for every packet: each announcement takes time on the air, away from the data.
-    if (pcb->rcv_wnd >= announced + window / 3 || (!waiting && announced < window / 2)) {
-      pcb->rcv_ann_wnd = pcb->rcv_wnd;
-      tcp_ack_now(pcb);
-      tcp_output(pcb);
-    }
-    return;
+  tcp_pcb *pcb = connectionOf(client);
+  if (!pcb) return;
+  // Closing with another window than the library's looks to it like data that nobody read: it would reset the connection.
+  const uint32_t waiting = client.available();
+  pcb->rcv_wnd = wide ? window - std::min(waiting, window) : TCP_WND;
+  if (!wide) return;
+  const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;
+  // Not for every packet: each announcement takes time on the air, away from the data.
+  if (pcb->rcv_wnd >= announced + window / 3 || (!waiting && announced < window / 2)) {
+    pcb->rcv_ann_wnd = pcb->rcv_wnd;
+    tcp_ack_now(pcb);
+    tcp_output(pcb);
   }
+}
+
+// The other direction, once for a connection: the library sends 2 packets and waits. It has room to keep track of 9.
+inline void sendAhead(WiFiClient &client) {
+  if (tcp_pcb *pcb = connectionOf(client)) pcb->snd_buf += 6 * TCP_MSS;
 }
 
 // %20 and the like.
