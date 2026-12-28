@@ -32,7 +32,7 @@ export function Job(props: { job: State["job"] }): JSX.Element {
             {NAMES[props.job.status]}
             <Show when={props.job.left > 0}>, {duration(props.job.left)} left</Show>
           </span>
-          <span class="actions">
+          <span>
             <Show when={props.job.speed > 0}>
               <select
                 aria-label="Print speed"
