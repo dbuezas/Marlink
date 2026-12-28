@@ -3,10 +3,8 @@
 #include <memory>
 #include <string_view>
 
+#include "../core/generated/page.hpp"
 #include "esp_http_server.h"
-
-extern const char pageStart[] asm("_binary_index_html_gz_start");
-extern const char pageEnd[] asm("_binary_index_html_gz_end");
 
 namespace web {
 
@@ -25,7 +23,7 @@ static esp_err_t page(httpd_req_t *request) {
   httpd_resp_set_type(request, "text/html");
   httpd_resp_set_hdr(request, "Content-Encoding", "gzip");
   httpd_resp_set_hdr(request, "Cache-Control", "no-cache");
-  return httpd_resp_send(request, pageStart, pageEnd - pageStart);
+  return httpd_resp_send(request, reinterpret_cast<const char *>(PAGE), sizeof PAGE);
 }
 
 static esp_err_t socket(httpd_req_t *request) {

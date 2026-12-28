@@ -16,8 +16,9 @@ function setTarget(id: string, degrees: number): string | undefined {
 }
 
 export function Temperatures(props: { heaters: Heater[] }): JSX.Element {
-  const change = (id: string, input: HTMLInputElement) => {
+  const change = ({ id, target }: Heater, input: HTMLInputElement) => {
     const gcode = setTarget(id, Math.max(0, Math.round(input.valueAsNumber || 0)));
+    input.value = String(target); // what the printer says, until it says something else
     if (gcode) send("gcode", gcode);
     input.blur();
   };
@@ -35,7 +36,7 @@ export function Temperatures(props: { heaters: Heater[] }): JSX.Element {
                 min="0"
                 aria-label={`${nameOf(heater.id)} target`}
                 value={heater.target}
-                onChange={(event) => change(heater.id, event.currentTarget)}
+                onChange={(event) => change(heater, event.currentTarget)}
               />{" "}
               °C
             </span>
