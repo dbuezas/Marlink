@@ -15,7 +15,8 @@ def patch(target, source, env):
     lines = "".join(f"{name}(.rodata .rodata.*)\n    " for name in IN_FLASH.split())
     with open(path, "w") as file:
         file.write(script[:after] + lines + ". = ALIGN(4);\n    " + script[after:])
-        file.write('\nASSERT(_text_end <= 0x40107000, "No room for the buffer of main.cpp behind the code in RAM")\n')
+        file.write("\ncodeMemory = 0x40106E00;\n")
+        file.write('ASSERT(_text_end <= codeMemory, "The code in RAM needs the room of code_memory.hpp")\n')
 
 
 env.AddPostAction("$BUILD_DIR/ld/local.eagle.app.v6.common.ld", patch)

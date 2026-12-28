@@ -16,6 +16,7 @@
 #include "../core/multipart.hpp"
 #include "../core/upload.hpp"
 #include "card.hpp"
+#include "code_memory.hpp"
 #include "dav.hpp"
 #include "http.hpp"
 #include "no_ipv6.hpp"
@@ -45,9 +46,7 @@ WiFiClient dashboards[MAX_DASHBOARDS];
 marlink::State state;
 bool restartWanted = false, filesWanted = false;
 uint32_t losses = 0, lossReason = 0;  // of the WiFi connection, and why the last time
-// The one buffer for whatever moves data: only one request is served at a time. It takes what is left of the memory for
-// code, which is of no use for anything else: flash_constants.py keeps it free. Single bytes are slow there, words are not.
-char (&buffer)[4096] = *reinterpret_cast<char (*)[4096]>(0x40107000);
+char (&buffer)[sizeof codeMemory.buffer] = codeMemory.buffer;
 
 // The library sends in update(), and may let the network work meanwhile. A packet that arrives then would start the library
 // again in the middle of that, and both would free the same memory. So packets wait until it is done. As in ESPHome.

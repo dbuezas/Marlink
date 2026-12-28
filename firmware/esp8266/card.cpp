@@ -1,5 +1,7 @@
 #include "card.hpp"
 
+#include "code_memory.hpp"
+
 #include <Arduino.h>
 #include <SPI.h>
 #include <SdFat.h>
@@ -19,7 +21,7 @@ constexpr uint32_t BUSY_MS = 1000;
 
 SdFat32 sd;
 File32 file;
-alignas(4) uint8_t rest[SECTOR];  // what does not fill a sector yet
+uint8_t (&rest)[SECTOR] = codeMemory.sector;  // what does not fill a sector yet
 
 volatile uint32_t printerAt;
 volatile bool printerSeen = false;
