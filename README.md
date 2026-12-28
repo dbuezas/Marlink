@@ -51,7 +51,7 @@ Never power it from the mainboard and USB at the same time. The pins of the ESP3
 
 ## Print from your slicer
 
-In the connection settings of the printer, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty.
+In the connection settings of the printer, choose the host type **OctoPrint** (**Octo/Klipper** in OrcaSlicer) and `marlink.local` as the host. Leave the API key empty.
 
 For the fastest uploads, add [gcode-compress](https://github.com/dbuezas/gcode-compress). It needs a Marlin with [the options for it](#good-to-have-in-marlin).
 
