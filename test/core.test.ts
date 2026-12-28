@@ -77,6 +77,21 @@ test("does not show its own polling in the terminal", async () => {
   expect(seen.log).toEqual(["> M23 NOPE.GCO", "< open failed, File: NOPE.GCO.", "< ok"]);
 });
 
+test("shows Marlin's reports in the terminal only when somebody asked", async () => {
+  const { core, seen, printer, until } = setUp();
+  await until(() => seen.files);
+  core.serial(`${printer.marlin.position}\n T:20.00 /0.00 B:20.00 /0.00 @:0 B@:0\n`);
+  core.client("gcode M114\nM105");
+  await until(() => seen.log.length >= 5);
+  expect(seen.log).toEqual([
+    "> M114",
+    `< ${printer.marlin.position}`,
+    "< ok",
+    "> M105",
+    expect.stringMatching(/^< ok T:/),
+  ]);
+});
+
 test("prints, pauses, resumes and cancels", async () => {
   const { core, seen, until } = setUp();
   await until(() => seen.files);

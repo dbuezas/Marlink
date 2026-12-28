@@ -31,6 +31,18 @@ std::string_view between(std::string_view text, std::string_view start, std::str
   return trim(text.substr(0, text.find(end)));
 }
 
+// The value of a field of M115's answer, "KEY:value OTHER_KEY:value". Values may contain spaces and colons, and which
+// fields there are depends on Marlin's version: a value ends at the next word in capitals with a colon.
+std::string_view fieldOf(std::string_view text, std::string_view key) {
+  const auto value = between(text, key, "\n");
+  for (size_t space = value.find(' '); space != value.npos; space = value.find(' ', space + 1)) {
+    size_t end = space + 1;
+    while (end < value.size() && ((value[end] >= 'A' && value[end] <= 'Z') || value[end] == '_')) end++;
+    if (end > space + 2 && end < value.size() && value[end] == ':') return value.substr(0, space);
+  }
+  return value;
+}
+
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
 uint32_t toCount(std::string_view text) { return strtoul(std::string(text).c_str(), nullptr, 10); }
@@ -82,7 +94,10 @@ void Marlink::onLine(std::string_view line) {
   // While it waits for a temperature, Marlin prints "W:" instead of "busy".
   if (startsWith(line, "echo:busy") || contains(line, " W:")) aliveAt_ = now_;
 
-  const bool quiet = heaters || startsWith(line, "echo:busy") || (inFlight_ && queue_.front().quiet);
+  // The terminal shows answers to what people sent, and news. Not my polling, nor what Marlin reports by itself.
+  const bool asked = inFlight_ && !queue_.front().quiet;
+  const bool report = (heaters && !ok) || startsWith(line, "echo:busy") || (contains(line, " Count X:") && !asked);
+  const bool quiet = report || (inFlight_ && !asked);
   if (!quiet) log('<', line);
 
   if (heaters)
@@ -195,8 +210,8 @@ void Marlink::parseFile(std::string_view line) {
 }
 
 void Marlink::parseIdentity(std::string_view line) {
-  state_.firmware = between(line, "FIRMWARE_NAME:", " SOURCE_CODE_URL:");
-  state_.machine = between(line, "MACHINE_TYPE:", " EXTRUDER_COUNT:");
+  state_.firmware = fieldOf(line, "FIRMWARE_NAME:");
+  state_.machine = fieldOf(line, "MACHINE_TYPE:");
   identified_ = true;
   filesWanted_ = true;
 }

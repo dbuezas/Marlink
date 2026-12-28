@@ -7,6 +7,7 @@ export class FakeMarlin {
     { path: "PARTS/BRACK~1.GCO", size: 950_000, name: "Parts/Bracket v3 (x4).gcode" },
     { path: "CUBE.GCO", size: 310_000, name: "cube.gco" },
   ];
+  readonly position = "X:10.00 Y:10.00 Z:0.00 E:0.00 Count X:800 Y:800 Z:0";
   #selected?: { path: string; size: number; name: string };
   #position = 0;
   #printing = false;
@@ -29,12 +30,13 @@ export class FakeMarlin {
     const target = Number(/S(\d+)/.exec(argument)?.[1] ?? 0);
     const out: string[] = [];
     let ok = "ok";
-    if (code === "M105") ok = `ok ${this.#temperatures()}`;
+    if (code === "M114") out.push(this.position);
+    else if (code === "M105") ok = `ok ${this.#temperatures()}`;
     else if (code === "M104") this.hotend.target = target;
     else if (code === "M140") this.bed.target = target;
     else if (code === "M115")
       out.push(
-        "FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:00:00) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Fake Printer EXTRUDER_COUNT:1 UUID:0",
+        "FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:00:00) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Fake Printer KINEMATICS:Cartesian EXTRUDER_COUNT:1 UUID:0",
         "Cap:AUTOREPORT_TEMP:1",
       );
     else if (code === "M20")

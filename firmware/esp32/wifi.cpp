@@ -1,6 +1,7 @@
 #include "wifi.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include "../Configuration.h"
@@ -10,21 +11,60 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "guard.hpp"
 #include "mdns.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 
 namespace wifi {
 
-static void onDisconnected(void *, esp_event_base_t, int32_t, void *) { esp_wifi_connect(); }
+static std::atomic<bool> isOnline{false};
+bool online() { return isOnline; }
+
+static void onDisconnected(void *, esp_event_base_t, int32_t, void *) {
+  isOnline = false;
+  esp_wifi_connect();
+}
+static void onAddress(void *, esp_event_base_t, int32_t, void *) { isOnline = true; }
 
 template <size_t N>
 static void copy(uint8_t (&to)[N], std::string_view from) {
   memcpy(to, from.data(), std::min(from.size(), N));
 }
 
+// Coming from ESP3D: take over its WiFi network, so nobody has to type it again. ESP3D keeps its settings in one
+// block, at fixed places (esp3d_defines.h: ESP_STA_SSID, ESP_STA_PASSWORD, ESP_SETTINGS_VERSION).
+constexpr size_t ESP3D_SSID = 1, ESP3D_PASSWORD = 34, ESP3D_VERSION = 168;
+static bool fromEsp3d(wifi_config_t &config) {
+  nvs_handle_t storage;
+  if (nvs_open("eeprom", NVS_READONLY, &storage) != ESP_OK) return false;
+  static char block[2048];
+  size_t size = sizeof block - 1;
+  const bool found = nvs_get_blob(storage, "eeprom", block, &size) == ESP_OK;
+  nvs_close(storage);
+  const char *name = block + ESP3D_SSID, *password = block + ESP3D_PASSWORD, *version = block + ESP3D_VERSION;
+  if (!found || strncmp(version, "ESP3D", 5) || !*name) return false;
+  copy(config.sta.ssid, {name, strnlen(name, 32)});
+  copy(config.sta.password, {password, strnlen(password, 64)});
+  memset(block, 0, sizeof block);
+  return true;
+}
+
+static bool builtIn([[maybe_unused]] wifi_config_t &config) {
+#ifdef WIFI_NAME
+  copy(config.sta.ssid, WIFI_NAME);
+  copy(config.sta.password, WIFI_PASSWORD);
+  return true;
+#else
+  return false;
+#endif
+}
+
 bool start() {
   esp_err_t error = nvs_flash_init();
   if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    // Erasing would also lose the settings the previous firmware needs.
+    if (guard::onTrial()) guard::giveUp();
     ESP_ERROR_CHECK(nvs_flash_erase());
     error = nvs_flash_init();
   }
@@ -36,8 +76,12 @@ bool start() {
   ESP_ERROR_CHECK(esp_wifi_init(&init));
 
   // The WiFi driver keeps the network settings in flash by itself: they are stored only there.
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
   wifi_config_t config = {};
   ESP_ERROR_CHECK(esp_wifi_get_config(WIFI_IF_STA, &config));
+  if (!config.sta.ssid[0] && (fromEsp3d(config) || builtIn(config))) {
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &config));
+  }
   const bool setup = !config.sta.ssid[0];
   if (setup) {
     esp_netif_create_default_wifi_ap();
@@ -49,11 +93,12 @@ bool start() {
     config.ap.authmode = WIFI_AUTH_OPEN;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
     ESP_ERROR_CHECK(esp_wifi_start());
+    isOnline = true;
   } else {
     auto *station = esp_netif_create_default_wifi_sta();
     esp_netif_set_hostname(station, DEVICE_NAME);
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, onDisconnected, nullptr));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onAddress, nullptr));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     esp_wifi_connect();

@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "guard.hpp"
 #include "pins.hpp"
 #include "web.hpp"
 #include "wifi.hpp"
@@ -74,6 +75,7 @@ static void coreTask(void *setup) {
 }
 
 extern "C" void app_main() {
+  guard::start();
   startSerial();
   const bool setup = wifi::start();
   inbox = xQueueCreate(16, sizeof(std::string *));
