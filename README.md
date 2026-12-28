@@ -84,6 +84,22 @@ You get the temperatures and controls for them, the state, progress, start and f
 
 Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
 
+## WiFi SD cards
+
+Marlink also runs on the BIGTREETECH TF Cloud V1.0, an ESP8266 with an SD card that goes into the printer's SD slot. Upload from the dashboard, from your slicer, or open the card as a network drive at `http://marlink-sd.local/sd`.
+
+It has no connection to Marlin, so it only handles files: no temperatures, no controls, and you start the print at the printer. I have not tested it inside a printer yet.
+
+| 3DBenchy, 3.66 MB           | Time  |
+| --------------------------- | ----- |
+| Upload                      | 3 s   |
+| Copy to the network drive   | 5.5 s |
+| Read from the network drive | 6 s   |
+
+Measured with a WiFi signal of -70 dBm. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
+
+There is no ready-made firmware for it yet. Build it with `bun run build:esp8266`, and flash it over USB outside of the printer: hold BOOT, press and release RST, then release BOOT.
+
 ## Good to have in Marlin
 
 None of it is required. In `Configuration_adv.h`:
@@ -143,8 +159,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 
 ## Pending
 
-- **ESP8266**, the same firmware for the small and cheap modules.
-- **WiFi SD cards** such as the FYSETC SD-WIFI, which go into the printer's SD slot.
+- **ESP8266 modules** connected to Marlin, the same firmware for the small and cheap ones.
+- **More WiFi SD cards**, such as the FYSETC SD-WIFI.
 - **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. Pull requests for deflate and SPI come after them.
 - **More mainboards.** SPI and the highest baud rates work on the STM32H7 for now. Other chips can do it too, that part is not written yet.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- The dashboard takes several files at once and whole folders, and says why an upload failed.
+- New: a version for WiFi SD cards, for the BIGTREETECH TF Cloud V1.0 (ESP8266). You have to build it yourself for now, and I have not tested it inside a printer yet.
+
 ## 0.1.1
 
 - Fixed: an upload that Marlin refused could delete another file from the SD card. Please update.
