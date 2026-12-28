@@ -77,12 +77,12 @@ void list(const std::function<void(const char *, const char *, uint32_t)> &each)
   }
 }
 
-bool read(const std::string &name, const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each) {
+bool read(const std::string &name, char *buffer, size_t size,
+          const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each) {
   File32 source;
   if (!source.open(name.c_str(), O_RDONLY) || source.isDir()) return false;
-  alignas(4) static uint8_t data[1024];
-  for (int got; (got = source.read(data, sizeof data)) > 0;)
-    if (!each(data, got, source.fileSize())) break;
+  for (int got; (got = source.read(buffer, size)) > 0;)
+    if (!each(reinterpret_cast<uint8_t *>(buffer), got, source.fileSize())) break;
   return true;
 }
 

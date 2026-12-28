@@ -28,8 +28,9 @@ class Session {
 // Calls back with the short name, the long name and the size of each G-code file. Needs a Session.
 void list(const std::function<void(const char *path, const char *name, uint32_t size)> &each);
 
-// A file's data, piece by piece, until each() returns false. False: there is no such file. Needs a Session.
-bool read(const std::string &name, const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each);
+// A file's data, a buffer full at a time, until each() returns false. False: there is no such file. Needs a Session.
+bool read(const std::string &name, char *buffer, size_t size,
+          const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each);
 
 // One new file. An older one with the same name stays until the new one is complete. Needs a Session.
 class Writer {

@@ -31,14 +31,15 @@ constexpr char MARK[] = "Marlink for ESP8266 SD cards";
 WiFiServer server(80);
 WiFiClient dashboards[MAX_DASHBOARDS];
 marlink::State state;
-std::string files = R"({"files":[]})";
-bool restartWanted = false, filesWanted = true;
+bool restartWanted = false, filesWanted = false;
+// The one buffer for whatever moves data: only one request is served at a time.
+alignas(4) char buffer[4096];
 
 // ---- Network ----
 
-// The library's window is 4 packets, which with the usual 10 ms of WiFi delay allows 0.5 MB/s. 12 packets allow twice
-// that, more do not help. The memory for it is only used while data waits.
-constexpr uint16_t WINDOW = 12 * TCP_MSS;
+// The library's window is 4 packets, which with the usual 10 ms of WiFi delay allows 0.5 MB/s. This one allows more than
+// twice that. It takes RAM only while data waits, but then 1.6 KB per packet: 20 leave some 10 KB free.
+constexpr uint16_t WINDOW = 20 * TCP_MSS;
 void widen(WiFiClient &client, bool wide = true) {
   for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
     if (pcb->local_port != client.localPort() || pcb->remote_port != client.remotePort() ||
@@ -122,16 +123,19 @@ bool foreign(const Request &request) {
 
 // ---- Dashboards ----
 
-void sendText(WiFiClient &client, std::string_view text) {
-  std::string frame = "\x81";
+// A message can go in parts: the first one says that it is text, the last one that it is complete.
+enum class Part : uint8_t { whole = 0x81, first = 0x01, middle = 0x00, last = 0x80 };
+
+void sendText(WiFiClient &client, std::string_view text, Part part = Part::whole) {
+  std::string frame(1, char(part));
   if (text.size() < 126)
     frame += char(text.size());
   else
     (frame += char(126)) += {char(text.size() >> 8), char(text.size())};
   frame += text;
   // One that does not read, like a phone that sleeps, may not hold up the others. It connects again.
-  if (size_t(client.availableForWrite()) < frame.size() && frame.size() < 1000) return client.abort();
-  client.write(frame.data(), frame.size());
+  client.setTimeout(500);
+  if (client.write(frame.data(), frame.size()) != frame.size()) client.abort();
 }
 
 std::string stateMessage() {
@@ -148,28 +152,29 @@ void broadcast(const std::string &text) {
     if (client.connected()) sendText(client, text);
 }
 
-void readFiles() {
+// The list goes from the card to the dashboards file by file, so that it never has to fit into the RAM.
+void sendFiles() {
   const card::Session session;
   state.connected = session.error().empty();
   state.firmware = session.error();
   if (!state.connected) return;
-  Json json;
-  json.open('{');
-  json.key("files");
-  json.open('[');
-  bool first = true;
+  const auto part = [](Part kind, const std::string &text) {
+    for (auto &client : dashboards)
+      if (client.connected()) sendText(client, text, kind);
+  };
+  part(Part::first, R"({"files":[)");
+  bool any = false;
   card::list([&](const char *path, const char *name, uint32_t size) {
-    if (json.str().size() > 6000) return;  // a frame has to fit into the RAM twice
-    if (!std::exchange(first, false)) json.raw(",");
     marlink::File file;
     file.path = path;
     file.name = name;
     file.size = size;
-    json.value(file);
+    Json json;
+    if (std::exchange(any, true)) json.raw(",");
+    file.write(json);
+    part(Part::middle, json.str());
   });
-  json.close(']');
-  json.close('}');
-  files = std::move(json.str());
+  part(Part::last, "]}");
 }
 
 void join(std::string_view text) {
@@ -197,7 +202,7 @@ void openDashboard(Request &request) {
   request.client.print(answer);
   *place = request.client;
   sendText(*place, stateMessage());
-  sendText(*place, files);
+  filesWanted = true;
 }
 
 // Messages of dashboards are short, so a whole one is there or arrives at once.
@@ -241,17 +246,16 @@ std::string save(const std::string &wanted, uint32_t atMost, Read read) {
   state.job.total = atMost;
   state.job.done = 0;
   // Whole sectors at even addresses: anything else goes to the card byte by byte.
-  alignas(4) static char data[4096];
   uint32_t shownAt = 0;
   for (bool more = true; more;) {
     size_t have = 0;
-    while (more && have < sizeof data) {
-      const int got = read(data + have, sizeof data - have);
+    while (more && have < sizeof buffer) {
+      const int got = read(buffer + have, sizeof buffer - have);
       if (got < 0) return "The connection was lost";
       have += got;
       more = got > 0;
     }
-    if (!writer.write(reinterpret_cast<uint8_t *>(data), have)) return writer.error();
+    if (!writer.write(reinterpret_cast<uint8_t *>(buffer), have)) return writer.error();
     state.job.done += have;
     if (millis() - shownAt > 250) {
       shownAt = millis();
@@ -292,8 +296,7 @@ void upload(Request &request) {
   json.close('}');
   request.answer(error.empty() ? "201 Created" : "409 Conflict", "application/json", json.str());
   // Closing while the rest of the file is on its way would make the client miss the answer.
-  static char rest[512];
-  for (const uint32_t since = millis(); millis() - since < PATIENCE_MS && request.read(rest, sizeof rest) > 0;) {}
+  for (const uint32_t since = millis(); millis() - since < PATIENCE_MS && request.read(buffer, sizeof buffer) > 0;) {}
 }
 
 // A new firmware as the request's body. With /update?other also one that is not Marlink.
@@ -302,11 +305,10 @@ void update(Request &request) {
   if (!Update.begin(request.left)) return refuse("Wrong size, or press RST once after an update over USB");
   bool mine = request.query == "other";
   std::string seen;
-  static char data[1024];
   while (request.left) {
-    const int got = request.read(data, sizeof data);
-    if (got <= 0 || Update.write(reinterpret_cast<uint8_t *>(data), got) != size_t(got)) break;
-    seen.append(data, got);
+    const int got = request.read(buffer, sizeof buffer);
+    if (got <= 0 || Update.write(reinterpret_cast<uint8_t *>(buffer), got) != size_t(got)) break;
+    seen.append(buffer, got);
     mine = mine || seen.find(MARK) != seen.npos;
     seen.erase(0, seen.size() - std::min(seen.size(), sizeof MARK));
   }
@@ -324,7 +326,7 @@ void download(Request &request) {
   const card::Session session;
   if (!session.error().empty()) return request.answer("409 Conflict", "text/plain", session.error());
   bool started = false;
-  const bool found = card::read(cardName(request.value("name")), [&](const uint8_t *data, size_t size, uint32_t total) {
+  const bool found = card::read(cardName(request.value("name")), buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
     if (!std::exchange(started, true))
       request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", total);
     return request.client.write(data, size) == size;
@@ -442,7 +444,7 @@ void setup() {
   digitalWrite(LED, HIGH);
   state.version = marlink::VERSION;
   state.machine = "Marlink SD card";
-  state.card = true;
+  state.card = state.connected = true;  // the card is only looked at when somebody asks: the printer may need it now
   startWifi();
   MDNS.begin(CARD_NAME);
   MDNS.addService("http", "tcp", 80);
@@ -460,8 +462,7 @@ void loop() {
   }
   for (auto &client : dashboards) readDashboard(client);
   if (std::exchange(filesWanted, false)) {
-    readFiles();
-    broadcast(files);
+    sendFiles();
   }
   if (std::string now = stateMessage(); now != shown) {
     broadcast(now);
