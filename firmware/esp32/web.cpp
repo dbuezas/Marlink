@@ -50,13 +50,15 @@ static esp_err_t page(httpd_req_t *request) {
   return httpd_resp_send(request, reinterpret_cast<const char *>(PAGE), sizeof PAGE);
 }
 
+static esp_err_t beforeSocket(httpd_req_t *request) { return foreign(request) ? ESP_FAIL : ESP_OK; }
+
+static esp_err_t afterSocket(httpd_req_t *) {
+  guard::served();
+  printer::clientConnected();
+  return ESP_OK;
+}
+
 static esp_err_t socket(httpd_req_t *request) {
-  if (request->method == HTTP_GET) {
-    if (foreign(request)) return ESP_FAIL;
-    guard::served();
-    printer::clientConnected();
-    return ESP_OK;
-  }
   httpd_ws_frame_t frame = {};
   if (const auto error = httpd_ws_recv_frame(request, &frame, 0); error != ESP_OK) return error;
   if (frame.len > MAX_MESSAGE) return ESP_FAIL;
@@ -211,8 +213,14 @@ static void uploadTask(void *argument) {
     httpd_resp_set_status(request, "201 Created");  // what OctoPrint answers
   httpd_resp_set_type(request, "application/json");
   httpd_resp_send(request, json.str().data(), json.str().size());
-  // After an error the rest of the file may still be on its way: it must not be read as the next request.
-  if (!error.empty()) httpd_sess_trigger_close(server, httpd_req_to_sockfd(request));
+  if (!error.empty()) {
+    // The rest of the file is still on its way. Closing now would make the client miss the answer, so read on until it
+    // stops, but not for long.
+    static char rest[1024];
+    const int64_t end = esp_timer_get_time() + 5'000'000;
+    while (esp_timer_get_time() < end && httpd_req_recv(request, rest, sizeof rest) > 0) {}
+    httpd_sess_trigger_close(server, httpd_req_to_sockfd(request));
+  }
   httpd_req_async_handler_complete(request);
   uploading = false;
   vTaskDelete(nullptr);
@@ -243,7 +251,11 @@ static void route(const char *path, httpd_method_t method, esp_err_t (*handler)(
   uri.uri = path;
   uri.method = method;
   uri.handler = handler;
-  uri.is_websocket = webSocket;
+  if (webSocket) {
+    uri.is_websocket = true;
+    uri.ws_pre_handshake_cb = beforeSocket;
+    uri.ws_post_handshake_cb = afterSocket;
+  }
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
 }
 
