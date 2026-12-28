@@ -204,11 +204,11 @@ void clientMessage(std::string message) {
   post([message = std::move(message)](auto &core) { core.onClientMessage(message); });
 }
 
-size_t startUpload(const std::string &name, uint32_t size, bool print) {
+size_t startUpload(const std::string &name, uint32_t size, bool print, marlink::Packing packing) {
   xEventGroupClearBits(uploadEvents, READY | ENDED);
   post([=](auto &core) {
     platform.useSpi = platform.spi.offered();
-    core.startUpload(name, size, print);
+    core.startUpload(name, size, print, packing);
   });
   const auto bits = xEventGroupWaitBits(uploadEvents, READY | ENDED, pdFALSE, pdFALSE, portMAX_DELAY);
   return bits & ENDED ? 0 : uploadBlockSize;

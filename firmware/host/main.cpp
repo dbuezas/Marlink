@@ -1,7 +1,7 @@
 // The real core as a program for this computer, for `bun dev` and the tests. One frame per line, first a letter,
 // then the data with newlines as \n and backslashes as double backslashes:
 //   in:  S serial data, C client message, N client connected, T the clock in ms
-//        U start an upload (name, size, 1 to print it), D a block of it in hex, E its end, X cancel it
+//        U start an upload (name, size, 1 to print it, first bytes in hex), D a block of it in hex, E its end, X cancel it
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //   out: S serial data, B broadcast, R next baud rate, W wifi settings
 //        P a packet in hex, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
@@ -102,7 +102,8 @@ int main(int argc, char **argv) {
       case 'N': core.onClientConnected(); break;
       case 'U': {
         const size_t name = data.find('\n'), size = data.find('\n', name + 1);
-        core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data.substr(size + 1) == "1");
+        core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data[size + 1] == '1',
+                         marlink::Packing::of(fromHex(data.substr(size + 3))));
         break;
       }
       case 'M': Host::frame('M', parseMultipart(data)); break;

@@ -62,7 +62,9 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
     ended = Promise.withResolvers();
     flow.over = false;
     void ended.promise.then(() => (flow.over = true));
-    frame("U", `${name}\n${data.length}\n${print ? 1 : 0}`);
+    frame("U", `${name}\n${data.length}\n${print ? 1 : 0}\n${data.subarray(0, 7).toHex()}`);
+    // A file from gcode-compress: its header is for Marlink only.
+    if (Buffer.from(data.subarray(0, 3)).equals(Buffer.from("\0GC"))) data = data.subarray(7);
     const size = await ready.promise;
     for (let at = 0; at < data.length && !flow.over; at += size) {
       while (flow.blocks >= 5 && !flow.over) await released.promise;

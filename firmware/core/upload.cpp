@@ -68,7 +68,8 @@ size_t frame(uint8_t *packet, uint8_t type, uint8_t sync, size_t size) {
 
 }  // namespace
 
-void Upload::start(std::string_view name, uint32_t now) {
+void Upload::start(std::string_view name, Packing packing, uint32_t now) {
+  packing_ = packing;
   now_ = now;
   name_ = name.substr(0, 63);
   error_.clear();
@@ -145,9 +146,14 @@ void Upload::sendControl() {
       type = OPEN;
       opened_ = true;  // from here on Marlin may have the file open, even if its answer never comes
       control_[Block::HEADER] = 0;      // a real transfer, not a test
-      control_[Block::HEADER + 1] = 0;  // not compressed
+      control_[Block::HEADER + 1] =
+          (packing_.compressor == 'H' ? 1 : 0) | (packing_.delta ? 2 : 0) | (packing_.compressor == 'D' ? 4 : 0);
       memcpy(control_ + Block::HEADER + 2, name_.c_str(), name_.size() + 1);
       size = 2 + name_.size() + 1;
+      if (packing_.compressor && packing_.compressor != 'N') {
+        control_[Block::HEADER + size++] = packing_.window;
+        control_[Block::HEADER + size++] = packing_.lookahead;
+      }
       break;
     case Phase::close: type = CLOSE_FILE; break;
     case Phase::abort: type = ABORT; break;

@@ -268,7 +268,7 @@ void Marlink::poll() {
     return;
   }
   if (uploading()) {
-    if (!upload_.active()) upload_.start(request_->name, now_);
+    if (!upload_.active()) upload_.start(request_->name, request_->packing, now_);
     return upload_.tick(now_);
   }
   if (!identified_) {
@@ -289,11 +289,11 @@ void Marlink::poll() {
   }
 }
 
-void Marlink::startUpload(std::string_view name, uint32_t size, bool print) {
+void Marlink::startUpload(std::string_view name, uint32_t size, bool print, Packing packing) {
   if (!identified_) return platform_.uploadEnded("The printer is not connected");
   if (uploading() || state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
   if (!binaryTransfer_) return platform_.uploadEnded("Marlin needs BINARY_FILE_TRANSFER for uploads");
-  request_ = {cardName(name, longNames_), size, print};
+  request_ = {cardName(name, longNames_), size, print, packing};
 }
 
 void Marlink::cancelUpload(std::string_view reason) {

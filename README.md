@@ -6,7 +6,7 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 - Finds the printer and its baud rate by itself.
 - Dashboard: temperatures, print progress, files on the SD card, print / pause / resume / cancel, terminal.
-- Uploads from the dashboard and from slicers, with Marlin's binary file transfer: over SPI on boards that have it (3.66 MB in 2.0 s on my printer), else over serial.
+- Uploads from the dashboard and from slicers, with Marlin's binary file transfer: over SPI on boards that have it else over serial. Files packed with [gcode-compress](https://github.com/dbuezas/gcode-compress) work too. On my printer, a 3.66 MB Benchy takes 1.9 s, and 0.4 s packed.
 - First start: Marlink opens its own WiFi network, where you enter the name and password of yours.
 
 - Updates over WiFi. A new firmware that crashes or cannot be reached is replaced by the previous one by itself.
@@ -54,3 +54,9 @@ bun run build:esp32  # the ESP32 firmware
 | `dev/`            | The development server and the pretend printer                   |
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
+
+## License
+
+Copyright (C) 2026 David Buezas
+
+Marlink is free software under the [GNU General Public License](LICENSE), version 3 or any later version, like Marlin.

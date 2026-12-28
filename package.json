@@ -2,6 +2,8 @@
   "name": "marlink",
   "version": "0.0.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
+  "author": "David Buezas",
   "type": "module",
   "scripts": {
     "generate": "bun protocol/generate.ts",

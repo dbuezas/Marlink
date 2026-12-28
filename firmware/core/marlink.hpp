@@ -32,7 +32,7 @@ class Marlink : private Upload::Port {
 
   // Uploads: start, then add blocks from Platform::uploadReady() on, then finish or cancel. Platform::uploadEnded()
   // always comes in the end.
-  void startUpload(std::string_view name, uint32_t size, bool print);
+  void startUpload(std::string_view name, uint32_t size, bool print, Packing packing);
   void cancelUpload(std::string_view reason);
   Upload &upload() { return upload_; }
 
@@ -90,6 +90,7 @@ class Marlink : private Upload::Port {
     std::string name;
     uint32_t size;
     bool print;
+    Packing packing;
   };
   std::optional<UploadRequest> request_;
   Upload upload_{*this};

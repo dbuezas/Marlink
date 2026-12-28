@@ -16,6 +16,23 @@ struct Block {
   uint8_t *data() { return packet + HEADER; }
 };
 
+// How a file from gcode-compress (https://github.com/dbuezas/gcode-compress) is packed. It starts with a header, which
+// G-code never does: 0, "GC", the compressor (N none, H heatshrink, D deflate), its window and lookahead in bits, and
+// 1 for G-code delta. Marlin unpacks the rest while it writes, or says what it needs to be built with.
+struct Packing {
+  static constexpr size_t HEADER = 7;
+  char compressor = 0;  // 0: a plain file
+  uint8_t window = 0, lookahead = 0;
+  bool delta = false;
+
+  static Packing of(std::string_view start) {
+    if (start.size() < HEADER || start.substr(0, 3) != std::string_view("\0GC", 3)) return {};
+    return {start[3], uint8_t(start[4]), uint8_t(start[5]), start[6] == 1};
+  }
+  // The part of the file that Marlin does not get.
+  size_t skip() const { return compressor ? HEADER : 0; }
+};
+
 class Upload {
  public:
   // Unacknowledged packets on the way: Marlin takes in the next ones while it writes to the card.
@@ -37,7 +54,7 @@ class Upload {
 
   explicit Upload(Port &port) : port_(port) {}
 
-  void start(std::string_view name, uint32_t now);
+  void start(std::string_view name, Packing packing, uint32_t now);
   void add(Block *block);  // the upload owns it until release()
   void finish() { finished_ = true; }
   void cancel(std::string_view reason);
@@ -71,6 +88,7 @@ class Upload {
   Port &port_;
   Phase phase_ = Phase::idle;
   std::string name_, error_, reason_;  // reason_: Marlin's last "echo:", which explains a failure
+  Packing packing_;
   uint32_t now_ = 0, since_ = 0;       // since_: the last progress in this phase
   uint8_t sync_ = 0, tries_ = 0;
   size_t blockSize_ = 0;

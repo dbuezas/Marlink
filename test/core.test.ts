@@ -189,6 +189,19 @@ test("uploads files of awkward sizes", async () => {
   }
 });
 
+test("tells Marlin how a file from gcode-compress is packed", async () => {
+  const t = setUp();
+  const packed = (kind: string, ...sizes: number[]) =>
+    Uint8Array.of(0, ...Buffer.from(`GC${kind}`), ...sizes, ...gcode(9000));
+  expect(await upload(t, "deflate.gcode", packed("D", 15, 0, 1))).toBe("");
+  expect(t.printer.marlin.packing).toEqual([0b110, 15, 0]);
+  expect(t.printer.marlin.contents.get("deflate.gcode")).toEqual(gcode(9000));
+  expect(await upload(t, "heatshrink.gcode", packed("H", 13, 5, 0))).toBe("");
+  expect(t.printer.marlin.packing).toEqual([0b001, 13, 5]);
+  expect(await upload(t, "plain.gcode", gcode(9000).fill(65, 0, 1))).toBe("");
+  expect(t.printer.marlin.packing).toEqual([0]);
+});
+
 test("an upload survives lost and damaged packets", async () => {
   const t = setUp();
   let count = 0;

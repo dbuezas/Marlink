@@ -7,6 +7,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <string_view>
 
 #include "../core/generated/page.hpp"
@@ -153,10 +154,23 @@ static std::string queryValue(httpd_req_t *request, const char *key) {
 // Passes a file on to the printer. read: like httpd_req_recv(), 0 at the end of the file.
 template <class Read>
 static std::string pass(const std::string &name, size_t size, bool print, Read read) {
-  const size_t blockSize = printer::startUpload(name, size, print);
+  // The first bytes say whether the file is packed, which Marlin has to know before it gets any data.
+  char start[marlink::Packing::HEADER];
+  size_t have = 0;
+  while (have < sizeof start) {
+    const int got = read(start + have, sizeof start - have);
+    if (got < 0) return "The connection was lost";
+    if (!got) break;
+    have += got;
+  }
+  const auto packing = marlink::Packing::of({start, have});
+  const size_t blockSize = printer::startUpload(name, size, print, packing);
+  size_t extra = have - packing.skip();  // read, but part of the file
   for (bool more = blockSize > 0; more;) {
     auto *block = printer::freeBlock();
     if (!block) break;  // the upload ended
+    memcpy(block->data(), start, extra);
+    block->size = std::exchange(extra, 0);
     while (more && block->size < blockSize) {
       const int got = read(reinterpret_cast<char *>(block->data()) + block->size, blockSize - block->size);
       if (got == HTTPD_SOCK_ERR_TIMEOUT && block->size) break;  // a slow client: pass on what there is

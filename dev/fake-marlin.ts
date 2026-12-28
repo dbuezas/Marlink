@@ -9,6 +9,8 @@ export class FakeMarlin {
   ];
   /** The contents of the files that were uploaded. */
   readonly contents = new Map<string, Uint8Array>();
+  /** What the last OPEN said about compression: flags, then window and lookahead if given. */
+  packing: number[] = [];
   /** For tests: return false to lose a packet, or true to damage it. */
   disturb: (packet: Uint8Array) => boolean | undefined = () => undefined;
   #binary = false;
@@ -60,7 +62,8 @@ export class FakeMarlin {
     if (type === 0x02) this.#binary = false;
     else if (type === 0x10) this.write("PFT:version:0.1.0:compression:none\n");
     else if (type === 0x11) {
-      const name = new TextDecoder().decode(payload.subarray(2, -1));
+      const name = new TextDecoder().decode(payload.subarray(2, payload.indexOf(0, 2)));
+      this.packing = [payload[1]!, ...payload.subarray(payload.indexOf(0, 2) + 1)];
       if (this.#printing) return this.write("PFT:busy\n");
       this.#open = { name, chunks: [] };
       this.write("PFT:success\n");
