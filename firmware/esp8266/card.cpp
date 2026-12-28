@@ -5,6 +5,7 @@
 #include <SdFat.h>
 
 #include <algorithm>
+#include <deque>
 
 namespace card {
 namespace {
@@ -58,10 +59,17 @@ void letGo() {
   attachInterrupt(digitalPinToInterrupt(CS), onSelect, FALLING);
 }
 
-bool isGcode(const char *name) {
-  const char *dot = strrchr(name, '.');
-  return dot && name[0] != '.' && (dot[1] == 'g' || dot[1] == 'G');
-}
+// The folder somebody looked at last. A computer that has the card as a network drive asks for it again and again, and may
+// not disturb the printer every time. Uploads need the RAM: they forget it.
+constexpr size_t MAX_KNOWN = 12000;
+std::deque<char> known;  // of each entry: Fixed, the name, 0
+std::string knownFolder;
+bool isKnown = false;
+struct Fixed {
+  uint32_t size;
+  uint16_t date, time;
+  bool folder;
+};
 
 }  // namespace
 
@@ -90,28 +98,98 @@ Session::~Session() {
   letGo();
 }
 
-void list(const std::function<void(const char *, const char *, uint32_t)> &each) {
-  File32 folder, item;
-  if (!folder.open("/")) return;
-  char name[128], path[13];
-  while (item.openNext(&folder, O_RDONLY)) {
-    if (!item.isDir() && !item.isHidden() && item.getName(name, sizeof name) && item.getSFN(path, sizeof path) && isGcode(name))
-      each(path, name, item.fileSize());
-    item.close();
-    yield();
-  }
+std::string allowed(std::string name) {
+  for (char &c : name)
+    if (uint8_t(c) < 0x20 || c == 0x7F || strchr("|<>^+=?/[];:,*\"\\", c)) c = '_';
+  return name;
 }
 
-bool read(const std::string &name, char *buffer, size_t size,
-          const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each) {
+void forget() {
+  std::deque<char>().swap(known);
+  isKnown = false;
+}
+
+bool knows(const std::string &folder) { return isKnown && !strcasecmp(folder.c_str(), knownFolder.c_str()); }
+
+std::string list(const std::string &folder, const std::function<void(const Entry &)> &each) {
+  char name[128];
+  Fixed fixed;
+  if (knows(folder)) {
+    for (auto at = known.begin(); at != known.end();) {
+      std::copy_n(at, sizeof fixed, reinterpret_cast<char *>(&fixed));
+      at += sizeof fixed;
+      char *to = name;
+      while ((*to++ = *at++)) {}
+      each({name, fixed.size, fixed.date, fixed.time, fixed.folder});
+    }
+    return "";
+  }
+  forget();
+  const Session session;
+  if (!session.error().empty()) return session.error();
+  File32 parent, item;
+  if (!parent.open(folder.empty() ? "/" : folder.c_str()) || !parent.isDir()) return "There is no such folder";
+  isKnown = true;
+  knownFolder = folder;
+  for (; item.openNext(&parent, O_RDONLY); item.close(), yield()) {
+    if (item.isHidden() || !item.getName(name, sizeof name) || name[0] == '.' || !strcmp(name, TEMPORARY)) continue;
+    fixed = {};
+    fixed.size = item.isDir() ? 0 : item.fileSize();
+    fixed.folder = item.isDir();
+    item.getModifyDateTime(&fixed.date, &fixed.time);
+    if (isKnown && known.size() < MAX_KNOWN) {
+      const char *from = reinterpret_cast<const char *>(&fixed);
+      known.insert(known.end(), from, from + sizeof fixed);
+      known.insert(known.end(), name, name + strlen(name) + 1);
+    } else
+      forget();  // too many
+    each({name, fixed.size, fixed.date, fixed.time, fixed.folder});
+  }
+  return "";
+}
+
+std::string read(const std::string &path, char *buffer, size_t size,
+                 const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each) {
+  const Session session;
+  if (!session.error().empty()) return session.error();
   File32 source;
-  if (!source.open(name.c_str(), O_RDONLY) || source.isDir()) return false;
+  if (path.empty() || !source.open(path.c_str(), O_RDONLY) || source.isDir()) return "There is no such file";
   for (int got; (got = source.read(buffer, size)) > 0;)
     if (!each(reinterpret_cast<uint8_t *>(buffer), got, source.fileSize())) break;
-  return true;
+  return "";
 }
 
-bool remove(const std::string &name) { return sd.remove(name.c_str()); }
+std::string remove(const std::string &path) {
+  const Session session;
+  if (!session.error().empty()) return session.error();
+  forget();
+  File32 item;
+  if (path.empty() || !item.open(path.c_str(), O_RDONLY)) return "There is no such file";
+  if (item.isDir()) return item.rmRfStar() ? "" : "The folder could not be deleted";
+  item.close();
+  return sd.remove(path.c_str()) ? "" : "The file could not be deleted";
+}
+
+std::string makeFolder(const std::string &path) {
+  const Session session;
+  if (!session.error().empty()) return session.error();
+  forget();
+  return sd.mkdir(path.c_str(), false) ? "" : "The folder could not be made";
+}
+
+std::string rename(const std::string &from, const std::string &to) {
+  const Session session;
+  if (!session.error().empty()) return session.error();
+  forget();
+  constexpr char FAILED[] = "The file could not be renamed";
+  if (from.empty() || to.empty() || !sd.exists(from.c_str())) return "There is no such file";
+  if (!strcasecmp(from.c_str(), to.c_str())) {  // FAT takes this for the same name: it needs a detour
+    sd.remove(TEMPORARY);
+    return sd.rename(from.c_str(), TEMPORARY) && sd.rename(TEMPORARY, to.c_str()) ? "" : FAILED;
+  }
+  if (sd.exists(to.c_str()) && !sd.remove(to.c_str())) return FAILED;  // only files: never a folder
+  return sd.rename(from.c_str(), to.c_str()) ? "" : FAILED;
+}
 
 bool Writer::fail(const char *reason) {
   if (error_.empty()) error_ = reason;
@@ -132,6 +210,7 @@ bool Writer::open(const std::string &name, uint32_t expected) {
     placeholder_ = true;
   }
   name_ = name;
+  forget();
   sd.remove(TEMPORARY);
   if (!file.open(TEMPORARY, O_RDWR | O_CREAT | O_TRUNC)) return fail("The SD card cannot be written");
   open_ = true;

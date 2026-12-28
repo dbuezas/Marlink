@@ -1,11 +1,10 @@
 // Marlink for WiFi SD cards with an ESP8266, such as the BTT TF Cloud: they go into the printer's SD slot, and have no
-// connection to Marlin. So this takes files, and nothing else.
+// connection to Marlin. So this takes files, and nothing else: from the dashboard, slicers, and as a network drive.
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <Hash.h>
 #include <Updater.h>
 #include <base64.h>
-#include <lwip/priv/tcp_priv.h>
 
 #include <algorithm>
 #include <memory>
@@ -16,6 +15,8 @@
 #include "../core/multipart.hpp"
 #include "../core/upload.hpp"
 #include "card.hpp"
+#include "dav.hpp"
+#include "http.hpp"
 
 // Another name than that of the ESP32 version: a printer can have both.
 #define CARD_NAME DEVICE_NAME "-sd"
@@ -23,7 +24,6 @@
 namespace {
 
 using marlink::Json;
-constexpr uint32_t PATIENCE_MS = 5000;
 constexpr size_t MAX_HEADERS = 2048, MAX_MESSAGE = 512, MAX_DASHBOARDS = 4;
 constexpr int LED = 2;
 // Another firmware does not have this in it. Kept in RAM, so that it is in the file exactly once more than here.
@@ -33,104 +33,19 @@ WiFiServer server(80);
 WiFiClient dashboards[MAX_DASHBOARDS];
 marlink::State state;
 bool restartWanted = false, filesWanted = false;
+uint32_t losses = 0, lossReason = 0;  // of the WiFi connection, and why the last time
 // The one buffer for whatever moves data: only one request is served at a time.
 alignas(4) char buffer[4096];
 
-// ---- Network ----
-
-// In packets. The library's 4 allow 0.5 MB/s, with the usual 10 ms of WiFi delay, and 20 more than twice that. A window
-// takes RAM only while data waits, but then 1.6 KB per packet. 20 leave some 10 KB free, so only uploads get them: an update
-// writes to the flash so slowly that data always waits.
-constexpr uint32_t WINDOW = 8, WINDOW_UPLOAD = 20;
-uint32_t window = WINDOW * TCP_MSS;
-void widen(WiFiClient &client, bool wide = true) {
-  for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
-    if (pcb->local_port != client.localPort() || pcb->remote_port != client.remotePort() ||
-        ip_addr_get_ip4_u32(&pcb->remote_ip) != uint32_t(client.remoteIP()))
-      continue;
-    // Closing with another window than the library's looks to it like data that nobody read: it would reset the connection.
-    const uint32_t waiting = client.available();
-    pcb->rcv_wnd = wide ? window - std::min(waiting, window) : TCP_WND;
-    if (!wide) return;
-    const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;
-    // Not for every packet: each announcement takes time on the air, away from the data.
-    if (pcb->rcv_wnd >= announced + window / 3 || (!waiting && announced < window / 2)) {
-      pcb->rcv_ann_wnd = pcb->rcv_wnd;
-      tcp_ack_now(pcb);
-      tcp_output(pcb);
-    }
-    return;
-  }
-}
-
-struct Request {
-  WiFiClient client;
-  std::string method, path, query, headers;
-  uint32_t left = 0;  // bytes of the body still to come
-
-  std::string header(std::string_view name) const {
-    for (size_t at = headers.find("\r\n"); at != headers.npos; at = headers.find("\r\n", at + 2)) {
-      if (strncasecmp(headers.c_str() + at + 2, name.data(), name.size()) || headers[at + 2 + name.size()] != ':') continue;
-      size_t from = at + 3 + name.size();
-      while (headers[from] == ' ') from++;
-      return headers.substr(from, headers.find("\r\n", from) - from);
-    }
-    return "";
-  }
-
-  std::string value(const std::string &key) const {
-    size_t at = ("&" + query).find("&" + key + "=");
-    if (at == query.npos) return "";
-    at += key.size() + 1;
-    std::string decoded;
-    for (; at < query.size() && query[at] != '&'; at++)
-      if (query[at] == '%' && at + 2 < query.size()) {
-        decoded += char(strtol(query.substr(at + 1, 2).c_str(), nullptr, 16));
-        at += 2;
-      } else
-        decoded += query[at] == '+' ? ' ' : query[at];
-    return decoded;
-  }
-
-  // Up to size bytes of the body. 0: its end, negative: the connection was lost.
-  int read(char *to, size_t size) {
-    if (!left) return 0;
-    for (const uint32_t since = millis(); !client.available(); yield()) {
-      if (!client.connected() || millis() - since > PATIENCE_MS) return -1;
-      widen(client);
-    }
-    const int got = client.read(reinterpret_cast<uint8_t *>(to), std::min<size_t>(size, left));
-    if (got > 0) left -= got;
-    widen(client);
-    return got;
-  }
-
-  void answer(const char *status, const char *type, std::string_view body, const char *more = "") {
-    std::string head = "HTTP/1.1 " + std::string(status) + "\r\nContent-Type: " + type + "\r\nContent-Length: " +
-                       std::to_string(body.size()) + "\r\nConnection: close\r\n" + more + "\r\n";
-    client.write(head.data(), head.size());
-    for (size_t at = 0; at < body.size();) {  // from flash, in pieces that RAM can hold
-      char piece[1024];
-      const size_t count = std::min(sizeof piece, body.size() - at);
-      memcpy_P(piece, body.data() + at, count);
-      if (client.write(piece, count) != count) return;
-      at += count;
-    }
-  }
-};
-
-// Browsers let any web site send requests to any address, and say which site it was. Programs like curl do not.
-bool foreign(const Request &request) {
-  const std::string origin = request.header("Origin");
-  return !origin.empty() && origin != "http://" + request.header("Host");
-}
-
-// FAT does not take these characters.
+// Files from the dashboard and slicers go to the main folder, whatever folder they come with.
 std::string cardName(std::string name) {
   name.erase(0, name.find_last_of("/\\") + 1);
-  for (char &c : name)
-    if (uint8_t(c) < 0x20 || c == 0x7F || strchr("|<>^+=?/[];:,*\"\\", c)) c = '_';
-  return name;
+  return card::allowed(name);
+}
+
+bool isGcode(std::string_view name) {
+  const size_t dot = name.rfind('.');
+  return dot != name.npos && dot + 1 < name.size() && (name[dot + 1] | 0x20) == 'g';
 }
 
 // ---- Dashboards ----
@@ -171,27 +86,27 @@ void publish() {
 
 // The list goes from the card to the dashboards file by file, so that it never has to fit into the RAM.
 void sendFiles() {
-  const card::Session session;
-  state.connected = session.error().empty();
-  state.firmware = session.error();
-  if (!state.connected) return;
   const auto part = [](Part kind, const std::string &text) {
     for (auto &client : dashboards)
       if (client.connected()) sendText(client, text, kind);
   };
-  part(Part::first, R"({"files":[)");
   bool any = false;
-  card::list([&](const char *path, const char *name, uint32_t size) {
+  state.firmware = card::list("", [&](const card::Entry &entry) {
+    if (entry.folder || !isGcode(entry.name)) return;
     marlink::File file;
-    file.path = path;
-    file.name = name;
-    file.size = size;
+    file.path = entry.name;
+    file.name = entry.name;
+    file.size = entry.size;
     Json json;
-    if (std::exchange(any, true)) json.raw(",");
+    json.raw(any ? "," : R"({"files":[)");
     file.write(json);
-    part(Part::middle, json.str());
+    part(std::exchange(any, true) ? Part::middle : Part::first, json.str());
   });
-  part(Part::last, "]}");
+  state.connected = state.firmware.empty();
+  if (any)
+    part(Part::last, "]}");
+  else if (state.connected)
+    part(Part::whole, R"({"files":[]})");
 }
 
 void join(std::string_view text) {
@@ -204,11 +119,14 @@ void join(std::string_view text) {
 }
 
 void onMessage(std::string_view text) {
-  if (text == "files") filesWanted = true;
+  if (text == "files") {
+    card::forget();  // somebody wants to see what is really there
+    filesWanted = true;
+  }
   if (text.substr(0, 5) == "wifi ") join(text.substr(5));
   if (text.substr(0, 7) == "remove ") {
-    const card::Session session;
-    if (session.error().empty()) card::remove(cardName(std::string(text.substr(7))));
+    const std::string name = cardName(std::string(text.substr(7)));
+    if (!name.empty()) card::remove(name);
     filesWanted = true;
   }
 }
@@ -247,11 +165,17 @@ void readDashboard(WiFiClient &client) {
 
 // ---- Requests ----
 
-// size: the bytes to receive, or a few more.
+// size: the bytes to receive, or a few more. 0: not known, then writing is slower.
 template <class Read>
-std::string save(const std::string &wanted, uint32_t size, Read read) {
-  const std::string name = cardName(wanted);
+std::string save(const std::string &path, uint32_t size, Read read) {
+  const std::string name = path.substr(path.find_last_of('/') + 1);
   if (name.empty()) return "The file has no name";
+  struct Shown {
+    ~Shown() {
+      state.job = {};
+      filesWanted = true;
+    }
+  } const shown;
   // Fills a buffer as far as possible. Negative: the connection was lost.
   const auto fill = [&read](char *to, size_t count) {
     size_t have = 0;
@@ -272,7 +196,7 @@ std::string save(const std::string &wanted, uint32_t size, Read read) {
   const card::Session session;
   if (!session.error().empty()) return session.error();
   card::Writer writer;
-  if (!writer.open(name, size)) return writer.error();
+  if (!writer.open(path, size)) return writer.error();
   state.job.status = marlink::State::Job::Status::uploading;
   state.job.file = name;
   state.job.total = size;
@@ -306,18 +230,16 @@ void upload(Request &request) {
   const size_t boundary = type.find("boundary=");
   std::string error;
   if (boundary == type.npos)
-    error = save(request.value("name"), atMost, body);
+    error = save(cardName(request.value("name")), atMost, body);
   else {
     std::string mark = type.substr(boundary + 9);
     mark = mark.substr(0, mark.find(';'));
     if (mark.size() > 1 && mark.front() == '"') mark = mark.substr(1, mark.size() - 2);
     const auto form = std::make_unique<marlink::Multipart<decltype(body)>>(body, mark);
-    error = form->findFile() ? save(form->filename, atMost, [&](char *to, size_t size) { return form->read(to, size); })
+    error = form->findFile() ? save(cardName(form->filename), atMost, [&](char *to, size_t size) { return form->read(to, size); })
                              : "There is no file in the request";
     print = print || form->print;
   }
-  state.job = {};
-  filesWanted = true;
   if (error.empty() && print) error = "The file is on the SD card, but this board cannot start prints: start it at the printer";
   Json json;
   json.open('{');
@@ -327,8 +249,7 @@ void upload(Request &request) {
   json.value(uint32_t(millis() - start));
   json.close('}');
   request.answer(error.empty() ? "201 Created" : "409 Conflict", "application/json", json.str());
-  // Closing while the rest of the file is on its way would make the client miss the answer.
-  for (const uint32_t since = millis(); millis() - since < PATIENCE_MS && request.read(buffer, sizeof buffer) > 0;) {}
+  request.drain(buffer, sizeof buffer);
 }
 
 // A new firmware as the request's body. With /update?other also one that is not Marlink.
@@ -353,17 +274,14 @@ void update(Request &request) {
   restartWanted = true;
 }
 
-// GET /download?name=part.gcode
-void download(Request &request) {
-  const card::Session session;
-  if (!session.error().empty()) return request.answer("409 Conflict", "text/plain", session.error());
+void sendFile(Request &request, const std::string &path) {
   bool started = false;
-  const bool found = card::read(cardName(request.value("name")), buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
+  const std::string error = card::read(path, buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
     if (!std::exchange(started, true))
       request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", total);
     return request.client.write(data, size) == size;
   });
-  if (!started) request.answer(found ? "200 OK" : "404 Not Found", "text/plain", found ? "" : "No such file");
+  if (!started) request.answer(error.empty() ? "200 OK" : "404 Not Found", "text/plain", error);
 }
 
 void device(Request &request) {
@@ -381,6 +299,10 @@ void device(Request &request) {
   json.value(uint32_t(ESP.getFreeHeap()));
   json.key("signal");
   json.raw(std::to_string(WiFi.RSSI()));
+  json.key("connectionLosses");
+  json.value(losses);
+  json.key("lastLossReason");
+  json.value(lossReason);
   json.key("printerUsesCard");
   json.value(card::printerActive());
   json.close('}');
@@ -410,15 +332,22 @@ void serve(WiFiClient client) {
   if (request.path.compare(0, 2, "//") == 0) request.path.erase(0, 1);
   window = WINDOW * TCP_MSS;
   request.left = strtoul(request.header("Content-Length").c_str(), nullptr, 10);
+  request.chunked = strcasecmp(request.header("Transfer-Encoding").c_str(), "chunked") == 0;
+  if (!request.header("Expect").empty()) client.print("HTTP/1.1 100 Continue\r\n\r\n");
   const std::string &path = request.path;
   const auto json = [&](const char *body) { request.answer("200 OK", "application/json", body); };
 
   if (path == "/ws") return openDashboard(request);
-  if (request.method == "POST") {
+  if (dav::handles(request)) {
+    const auto put = [&](const std::string &file, uint32_t size) {
+      return save(file, size, [&request](char *to, size_t count) { return request.read(to, count); });
+    };
+    if (dav::serve(request, put, [&](const std::string &file) { sendFile(request, file); })) filesWanted = true;
+    request.drain(buffer, sizeof buffer);
+  } else if (request.method == "POST") {
     if (foreign(request))
       request.answer("400 Bad Request", "text/plain", "Not from this page");
     else {
-      if (!request.header("Expect").empty()) client.print("HTTP/1.1 100 Continue\r\n\r\n");
       if (path == "/upload" || path == "/api/files/local")
         upload(request);
       else if (path == "/update")
@@ -432,7 +361,7 @@ void serve(WiFiClient client) {
   else if (path == "/device")
     device(request);
   else if (path == "/download")
-    download(request);
+    sendFile(request, cardName(request.value("name")));
   // What slicers ask an OctoPrint before they send it a file.
   else if (path == "/api/version")
     json(R"({"api":"0.1","server":"1.10.0","text":"OctoPrint API of Marlink"})");
@@ -469,6 +398,21 @@ void startWifi() {
   state.setup = !known;
 }
 
+// The library connects again by itself, but not always. A board inside a printer has nobody to unplug it.
+void stayOnline() {
+  constexpr uint32_t RETRY_MS = 20000, RESTART_MS = 120000;
+  static uint32_t onlineAt = 0, triedAt = 0;
+  const uint32_t now = millis();
+  if (state.setup || WiFi.status() == WL_CONNECTED) {
+    onlineAt = triedAt = now;
+    return;
+  }
+  if (now - onlineAt > RESTART_MS) ESP.restart();
+  if (now - triedAt < RETRY_MS) return;
+  triedAt = now;
+  WiFi.reconnect();  // not disconnect(): that also deletes the password from the flash
+}
+
 }  // namespace
 
 void setup() {
@@ -478,14 +422,21 @@ void setup() {
   state.version = marlink::VERSION;
   state.machine = "Marlink SD card";
   state.card = state.connected = true;  // the card is only looked at when somebody asks: the printer may need it now
+  static const auto onLoss = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &event) {
+    losses++;
+    lossReason = event.reason;
+  });
   startWifi();
   MDNS.begin(CARD_NAME);
   MDNS.addService("http", "tcp", 80);
+  MDNS.addService("webdav", "tcp", 80);
+  MDNS.addServiceTxt("webdav", "tcp", "path", dav::ROOT);
   server.begin();
   server.setNoDelay(true);
 }
 
 void loop() {
+  stayOnline();
   MDNS.update();
   if (WiFiClient client = server.accept()) {
     digitalWrite(LED, LOW);

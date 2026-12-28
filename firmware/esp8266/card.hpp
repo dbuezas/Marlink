@@ -25,15 +25,31 @@ class Session {
   const std::string &error() const { return error_; }
 };
 
-// Calls back with the short name, the long name and the size of each G-code file. Needs a Session.
-void list(const std::function<void(const char *path, const char *name, uint32_t size)> &each);
+// The rest takes care of the Session itself. A returned text says what went wrong, empty: nothing.
+// Paths start without a slash. "" is the main folder.
 
-// A file's data, a buffer full at a time, until each() returns false. False: there is no such file. Needs a Session.
-bool read(const std::string &name, char *buffer, size_t size,
-          const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each);
+// The name without the characters that FAT does not take.
+std::string allowed(std::string name);
 
-// Needs a Session.
-bool remove(const std::string &name);
+struct Entry {
+  const char *name;
+  uint32_t size;
+  uint16_t date, time;  // as FAT stores them
+  bool folder;
+};
+// What is in a folder, without hidden files. From memory, if it is the folder of the last time.
+std::string list(const std::string &folder, const std::function<void(const Entry &)> &each);
+bool knows(const std::string &folder);
+void forget();
+
+// A file's data, a buffer full at a time, until each() returns false.
+std::string read(const std::string &path, char *buffer, size_t size,
+                 const std::function<bool(const uint8_t *data, size_t size, uint32_t total)> &each);
+// A file, or a folder with everything in it.
+std::string remove(const std::string &path);
+std::string makeFolder(const std::string &path);
+// Also to another folder. Replaces a file, but not a folder.
+std::string rename(const std::string &from, const std::string &to);
 
 // One new file. An older one with the same name stays until the new one is complete. Needs a Session.
 class Writer {
