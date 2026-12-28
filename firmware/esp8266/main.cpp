@@ -5,6 +5,7 @@
 #include <Hash.h>
 #include <Updater.h>
 #include <base64.h>
+#include <sntp.h>
 
 #include <algorithm>
 #include <memory>
@@ -17,16 +18,21 @@
 #include "card.hpp"
 #include "dav.hpp"
 #include "http.hpp"
+#include "no_ipv6.hpp"
 
 // Another name than that of the ESP32 version: a printer can have both.
 #define CARD_NAME DEVICE_NAME "-sd"
+
+// digitalWrite and pinMode stop the PWM of a pin. There is none here, and without these the core brings all of it along.
+extern "C" int stopWaveform(uint8_t) { return false; }
+extern "C" bool _stopPWM(uint8_t) { return false; }
 
 namespace {
 
 using marlink::Json;
 constexpr size_t MAX_HEADERS = 2048, MAX_MESSAGE = 512, MAX_DASHBOARDS = 4;
 constexpr int LED = 2;
-// Another firmware does not have this in it. Kept in RAM, so that it is in the file exactly once more than here.
+// Another firmware does not have this in it.
 constexpr char MARK[] = "Marlink for ESP8266 SD cards";
 
 WiFiServer server(80);
@@ -74,23 +80,36 @@ std::string stateMessage() {
   return json.str();
 }
 
-// The only place that tells the dashboards about a change.
+// The only place that tells the dashboards about a change. One that has not taken the message before gets the next one
+// later: nobody waits for it, and nothing piles up in the RAM.
 void publish() {
   static std::string published;
+  static uint32_t version = 0, told[MAX_DASHBOARDS];
   std::string now = stateMessage();
-  if (now == published) return;
-  for (auto &client : dashboards)
-    if (client.connected()) sendText(client, now);
-  published = std::move(now);
+  if (now != published) {
+    published = std::move(now);
+    version++;
+  }
+  for (size_t i = 0; i < MAX_DASHBOARDS; i++) {
+    WiFiClient &client = dashboards[i];
+    if (told[i] == version || !client.connected() || client.availableForWrite() < TCP_SND_BUF) continue;
+    told[i] = version;
+    sendText(client, published);
+  }
 }
 
-// The list goes from the card to the dashboards file by file, so that it never has to fit into the RAM.
+// The list goes from the card to the dashboards in parts, so that it never has to fit into the RAM. Each part fills a packet
+// or so: the network library takes the RAM of a whole one for every write, however short it is.
 void sendFiles() {
-  const auto part = [](Part kind, const std::string &text) {
+  constexpr size_t PART = 1200;
+  std::string text = R"({"files":[)";
+  bool any = false, begun = false;
+  const auto send = [&](bool last) {
     for (auto &client : dashboards)
-      if (client.connected()) sendText(client, text, kind);
+      if (client.connected()) sendText(client, text, last ? (begun ? Part::last : Part::whole) : begun ? Part::middle : Part::first);
+    begun = true;
+    text.clear();
   };
-  bool any = false;
   state.firmware = card::list("", [&](const card::Entry &entry) {
     if (entry.folder || !isGcode(entry.name)) return;
     marlink::File file;
@@ -98,15 +117,15 @@ void sendFiles() {
     file.name = entry.name;
     file.size = entry.size;
     Json json;
-    json.raw(any ? "," : R"({"files":[)");
+    if (std::exchange(any, true)) json.raw(",");
     file.write(json);
-    part(std::exchange(any, true) ? Part::middle : Part::first, json.str());
+    text += json.str();
+    if (text.size() > PART) send(false);
   });
   state.connected = state.firmware.empty();
-  if (any)
-    part(Part::last, "]}");
-  else if (state.connected)
-    part(Part::whole, R"({"files":[]})");
+  if (!any && !state.connected) return;
+  text += "]}";
+  send(true);
 }
 
 void join(std::string_view text) {
@@ -204,6 +223,8 @@ std::string save(const std::string &path, uint32_t size, Read read) {
 
   // Whole sectors at even addresses: anything else goes to the card byte by byte.
   window = WINDOW_UPLOAD * TCP_MSS;
+  spare = SPARE_RAM;
+  for (auto &client : dashboards) spare += client.connected() ? PACKET_RAM : 0;  // each gets messages in the meantime
   memcpy(buffer, start, begun);
   uint32_t shownAt = 0;
   for (size_t have = begun;; have = 0) {
@@ -284,6 +305,7 @@ void sendFile(Request &request, const std::string &path) {
     return request.client.write(data, size) == size;
   });
   if (!started) request.answer(error.empty() ? "200 OK" : "404 Not Found", "text/plain", error);
+  if (started) sentAll(request.client);
 }
 
 void device(Request &request) {
@@ -376,6 +398,7 @@ void serve(WiFiClient client) {
 }
 
 void startWifi() {
+  sntp_servermode_dhcp(0);  // no clock is needed here, and asking the router for one can leak RAM
   WiFi.hostname(CARD_NAME);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.setAutoReconnect(true);
@@ -440,6 +463,7 @@ void setup() {
 void loop() {
   stayOnline();
   MDNS.update();
+  noIpv6::update(CARD_NAME);
   if (WiFiClient client = server.accept()) {
     digitalWrite(LED, LOW);
     serve(client);

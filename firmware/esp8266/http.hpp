@@ -10,9 +10,12 @@
 inline constexpr uint32_t PATIENCE_MS = 5000;
 
 // In packets. The library's 4 allow 0.5 MB/s, with the usual 10 ms of WiFi delay, and 20 more than twice that. A window
-// takes RAM only while data waits, but then 1.6 KB per packet. 20 leave some 10 KB free, so only uploads get them: an update
-// writes to the flash so slowly that data always waits.
+// takes RAM only while data waits, but then 1.6 KB per packet. Only uploads get 20: an update writes to the flash so slowly
+// that data always waits.
 inline constexpr uint32_t WINDOW = 8, WINDOW_UPLOAD = 20;
+// Data that was asked for has to fit, whatever else takes RAM, such as open dashboards: without RAM the chip restarts.
+inline constexpr uint32_t PACKET_RAM = 1650, SPARE_RAM = 7000;
+inline uint32_t spare = SPARE_RAM;
 inline uint32_t window = WINDOW * TCP_MSS;
 inline tcp_pcb *connectionOf(WiFiClient &client) {
   for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next)
@@ -27,20 +30,36 @@ inline void widen(WiFiClient &client, bool wide = true) {
   if (!pcb) return;
   // Closing with another window than the library's looks to it like data that nobody read: it would reset the connection.
   const uint32_t waiting = client.available();
-  pcb->rcv_wnd = wide ? window - std::min(waiting, window) : TCP_WND;
-  if (!wide) return;
-  const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;
+  if (!wide) {
+    pcb->rcv_wnd = TCP_WND;
+    return;
+  }
+  const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;  // may still come, so it cannot be taken back
+  const uint32_t room = (std::max(ESP.getFreeHeap(), spare) - spare) / PACKET_RAM * TCP_MSS;
+  pcb->rcv_wnd = std::max(std::min(window - std::min(waiting, window), room), announced);
   // Not for every packet: each announcement takes time on the air, away from the data.
-  if (pcb->rcv_wnd >= announced + window / 3 || (!waiting && announced < window / 2)) {
+  const uint32_t more = pcb->rcv_wnd - announced;
+  if (more >= window / 3 || (!waiting && announced < window / 2 && more >= 2 * TCP_MSS)) {
     pcb->rcv_ann_wnd = pcb->rcv_wnd;
     tcp_ack_now(pcb);
     tcp_output(pcb);
   }
 }
 
-// The other direction, once for a connection: the library sends 2 packets and waits. It has room to keep track of 9.
+// The other direction, once for a connection: the library sends 2 packets and waits. It has room to keep track of 8.
+inline constexpr uint32_t AHEAD = 6 * TCP_MSS;
 inline void sendAhead(WiFiClient &client) {
-  if (tcp_pcb *pcb = connectionOf(client)) pcb->snd_buf += 6 * TCP_MSS;
+  if (tcp_pcb *pcb = connectionOf(client)) pcb->snd_buf += AHEAD;
+}
+// Before closing it: the library waits for its own number, which would never come back.
+inline void sentAll(WiFiClient &client) {
+  for (const uint32_t since = millis(); millis() - since < 300; delay(1)) {
+    tcp_pcb *pcb = connectionOf(client);
+    if (!pcb) return;
+    if (pcb->snd_buf < TCP_SND_BUF + AHEAD) continue;
+    pcb->snd_buf -= AHEAD;
+    return;
+  }
 }
 
 // %20 and the like.
