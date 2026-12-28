@@ -53,7 +53,10 @@ static esp_err_t page(httpd_req_t *request) {
 
 static esp_err_t beforeSocket(httpd_req_t *request) { return foreign(request) ? ESP_FAIL : ESP_OK; }
 
-static esp_err_t afterSocket(httpd_req_t *) {
+static esp_err_t afterSocket(httpd_req_t *request) {
+  // One task serves everybody, so a dashboard that does not read may hold it up only for a moment. It connects again.
+  const timeval patience{.tv_sec = 0, .tv_usec = 500000};
+  setsockopt(httpd_req_to_sockfd(request), SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof patience);
   guard::served();
   printer::clientConnected();
   return ESP_OK;
@@ -357,7 +360,8 @@ static void sendToAll(std::string &text) {
   for (size_t i = 0; i < count; i++)
     if (httpd_ws_get_fd_info(server, sockets[i]) == HTTPD_WS_CLIENT_WEBSOCKET &&
         httpd_ws_send_frame_async(server, sockets[i], &frame) != ESP_OK)
-      httpd_sess_trigger_close(server, sockets[i]);
+      // For example a phone that went to sleep. The server closes it later: until then, no message may wait for it again.
+      shutdown(sockets[i], SHUT_RDWR);
 }
 
 // Runs in the web server's task, the only one that writes to these sockets.

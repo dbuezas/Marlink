@@ -153,6 +153,13 @@ test("a printer that goes away is shown as disconnected, and found again", async
   await until(() => seen.state?.connected);
 });
 
+test("reads the files again after one is deleted", async () => {
+  const { core, seen, until } = setUp();
+  await until(() => seen.files?.length === 3);
+  core.client("gcode M30 cube.gco");
+  await until(() => seen.files?.length === 2, 5);
+});
+
 test("reads several hotends once each", async () => {
   const { core, seen, until } = setUp();
   await until(() => seen.state?.connected);

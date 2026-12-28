@@ -175,7 +175,7 @@ void Marlink::onLine(std::string_view line) {
     pausedAtKnown_ = false;
   } else if (startsWith(line, "//action:resume")) {
     if (state_.job.status == State::Job::Status::paused) state_.job.status = State::Job::Status::printing;
-  } else if (contains(line, "SD card ok") || startsWith(line, "Done saving file"))
+  } else if (contains(line, "SD card ok") || startsWith(line, "Done saving file") || startsWith(line, "File deleted"))
     filesWanted_ = true;
   else if (contains(line, "SD card released")) {
     files_.clear();
