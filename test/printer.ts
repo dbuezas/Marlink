@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test";
-import { startCore } from "../dev/core.ts";
+import { type BaudSettings, startCore } from "../dev/core.ts";
 import { FakeMarlin } from "../dev/fake-marlin.ts";
 import type { Message, PrinterFile, State } from "../protocol/protocol.ts";
 
@@ -7,13 +7,19 @@ let running: ReturnType<typeof startCore> | undefined;
 afterEach(() => running?.stop());
 
 /** The core with a pretend printer and a clock that only moves when told to. */
-export function setUp({ on = true, setup = false } = {}) {
+export function setUp({
+  on = true,
+  setup = false,
+  baud = { fixed: 0, last: 0 },
+  printerBaud = 0, // 0: any
+} = {}) {
   const seen = {
     state: undefined as State | undefined,
     files: undefined as PrinterFile[] | undefined,
     log: [] as string[],
     sent: [] as string[],
-    baudChanges: 0,
+    baudRates: [] as number[],
+    keptBaud: undefined as BaudSettings | undefined,
     wifi: undefined as [string, string] | undefined,
   };
   const printer = {
@@ -22,11 +28,12 @@ export function setUp({ on = true, setup = false } = {}) {
     spiWorks: true,
     marlin: new FakeMarlin((text) => c.serial(text)),
   };
+  const heard = () => printer.on && (!printerBaud || seen.baudRates.at(-1) === printerBaud);
   const c = startCore(
     {
       serial(data) {
         seen.sent.push(data.trim());
-        if (printer.on) printer.marlin.receive(data);
+        if (heard()) printer.marlin.receive(data);
       },
       broadcast(json) {
         const message = JSON.parse(json) as Message;
@@ -36,12 +43,13 @@ export function setUp({ on = true, setup = false } = {}) {
       },
       packet: (data, spi) => {
         if (spi) printer.spiPackets++;
-        if (printer.on && (!spi || printer.spiWorks)) printer.marlin.packet(data);
+        if (heard() && (!spi || printer.spiWorks)) printer.marlin.packet(data);
       },
-      nextBaudRate: () => seen.baudChanges++,
+      baudRate: (rate) => seen.baudRates.push(rate),
+      keepBaud: (kept) => (seen.keptBaud = kept),
       wifi: (...settings) => (seen.wifi = settings),
     },
-    { setup },
+    { setup, baud },
   );
   running = c;
   let now = 0;

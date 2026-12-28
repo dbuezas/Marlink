@@ -16,6 +16,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "pins.hpp"
 #include "web.hpp"
 #include "wifi.hpp"
@@ -25,7 +26,6 @@ namespace printer {
 using marlink::Block;
 
 static constexpr auto UART = uart_port_t(board::pins.uart);
-static constexpr uint32_t BAUD_RATES[] = {PRINTER_BAUD_RATES};
 static constexpr size_t BLOCKS = marlink::BinaryUpload::WINDOW + 2;  // one more fills up from the network, one is spare
 
 // Work for the core's task. It sleeps until something is here or on the serial port.
@@ -98,7 +98,6 @@ class Spi {
 };
 
 struct Board : marlink::Platform {
-  size_t rate = 0;
   Spi spi;
   bool useSpi = false;  // for the running upload
 
@@ -119,11 +118,27 @@ struct Board : marlink::Platform {
     }
   }
   void serialWrite(std::string_view data) override { write(data.data(), data.size()); }
-  void nextBaudRate() override {
-    rate = (rate + 1) % std::size(BAUD_RATES);
+  void setBaudRate(uint32_t rate) override {
     uart_wait_tx_done(UART, pdMS_TO_TICKS(100));
-    uart_set_baudrate(UART, BAUD_RATES[rate]);
+    uart_set_baudrate(UART, rate);
     uart_flush_input(UART);
+  }
+  marlink::BaudSettings loadBaudSettings() override {
+    marlink::BaudSettings settings;
+    nvs_handle_t storage;
+    if (nvs_open("marlink", NVS_READONLY, &storage) != ESP_OK) return settings;  // nothing saved yet
+    nvs_get_u32(storage, "baud", &settings.fixed);
+    nvs_get_u32(storage, "last_baud", &settings.last);
+    nvs_close(storage);
+    return settings;
+  }
+  void saveBaudSettings(const marlink::BaudSettings &settings) override {
+    nvs_handle_t storage;
+    if (nvs_open("marlink", NVS_READWRITE, &storage) != ESP_OK) return;
+    nvs_set_u32(storage, "baud", settings.fixed);
+    nvs_set_u32(storage, "last_baud", settings.last);
+    nvs_commit(storage);
+    nvs_close(storage);
   }
   void broadcast(const std::string &json) override { web::broadcast(json); }
   std::string deviceId() override { return wifi::deviceId(); }
@@ -156,7 +171,7 @@ static Board platform;
 
 static void startSerial() {
   uart_config_t config = {};
-  config.baud_rate = BAUD_RATES[0];
+  config.baud_rate = marlink::BAUD_RATES[0];  // the core sets the right one
   config.data_bits = UART_DATA_8_BITS;
   config.parity = UART_PARITY_DISABLE;
   config.stop_bits = UART_STOP_BITS_1;

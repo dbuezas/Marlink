@@ -1,7 +1,14 @@
 // Writes the C++ side of protocol.ts to firmware/core/generated/protocol.hpp.
 import { mkdir } from "node:fs/promises";
 import pkg from "../package.json";
-import { commands, type Field, type Fields, fileFields, stateFields } from "./protocol.ts";
+import {
+  baudRates,
+  commands,
+  type Field,
+  type Fields,
+  fileFields,
+  stateFields,
+} from "./protocol.ts";
 
 const pascal = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
@@ -61,6 +68,7 @@ const output = `// Generated from protocol/protocol.ts. Do not edit.
 
 namespace marlink {
 inline constexpr char VERSION[] = "${pkg.version}";
+inline constexpr uint32_t BAUD_RATES[] = {${baudRates.join(", ")}};
 
 ${structOf("State", stateFields)}
 

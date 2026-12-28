@@ -87,6 +87,36 @@ void eachLine(std::string_view text, Work work) {
 Marlink::Marlink(Platform &platform, bool setup) : platform_(platform) {
   state_.version = VERSION;
   state_.setup = setup;
+  baud_ = platform_.loadBaudSettings();
+  useBaudRate(nextBaudRate());
+}
+
+void Marlink::useBaudRate(uint32_t rate) {
+  baudRate_ = rate;
+  platform_.setBaudRate(rate);
+}
+
+// The last one that worked comes first, and again after every other one: when both are switched on together, Marlin
+// takes longer to start than Marlink.
+uint32_t Marlink::nextBaudRate() {
+  if (baud_.fixed) return baud_.fixed;
+  if (baud_.last && baudRate_ != baud_.last) return baud_.last;
+  do triedRate_ = (triedRate_ + 1) % std::size(BAUD_RATES);
+  while (BAUD_RATES[triedRate_] == baud_.last);
+  return BAUD_RATES[triedRate_];
+}
+
+void Marlink::chooseBaudRate(std::string_view choice) {
+  if (uploading()) return;
+  const uint32_t rate = choice == "auto" ? 0 : toCount(choice);
+  if (rate && std::find(std::begin(BAUD_RATES), std::end(BAUD_RATES), rate) == std::end(BAUD_RATES)) return;
+  if (!rate && choice != "auto") return;
+  baud_.fixed = rate;
+  platform_.saveBaudSettings(baud_);
+  if (!rate || rate == baudRate_) return;
+  forgetPrinter();
+  askedBinary_ = false;
+  useBaudRate(rate);
 }
 
 void Marlink::onSerial(std::string_view data) {
@@ -263,6 +293,10 @@ void Marlink::parseIdentity(std::string_view line) {
   state_.machine = fieldOf(line, "MACHINE_TYPE:");
   identified_ = true;
   filesWanted_ = true;
+  if (baud_.last != baudRate_) {
+    baud_.last = baudRate_;
+    platform_.saveBaudSettings(baud_);
+  }
 }
 
 void Marlink::forgetPrinter() {
@@ -338,7 +372,7 @@ void Marlink::poll() {
   if (askedBinary_) {
     if (now_ - askedBinaryAt_ < BINARY_ANSWER_MS) return;
     askedBinary_ = false;
-    if (!identified_) platform_.nextBaudRate();
+    if (!identified_) useBaudRate(nextBaudRate());
   }
   if (inFlight_) {
     // Marlin's emergency parser acts on M524 at once, and then it is among the commands that Marlin drops.
@@ -449,6 +483,9 @@ void Marlink::onClientMessage(std::string_view message) {
       if (end != argument.npos) platform_.setWifi(argument.substr(0, end), argument.substr(end + 1));
       break;
     }
+    case Command::baud:
+      chooseBaudRate(argument);
+      break;
     case Command::unknown:
       break;
   }
@@ -480,6 +517,8 @@ void Marlink::publishFiles() {
 
 State Marlink::shown() const {
   State shown = state_;
+  shown.baud.rate = baudRate_;
+  shown.baud.automatic = !baud_.fixed;
   auto &job = shown.job;
   if (uploading()) {
     job.status = State::Job::Status::uploading;

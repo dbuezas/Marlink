@@ -135,7 +135,7 @@ test("notices a print resumed at the printer", async () => {
 test("tries other baud rates while nothing answers, and forgets waiting commands", async () => {
   const { core, seen, printer, until } = setUp({ on: false });
   core.client("print CUBE.GCO");
-  await until(() => seen.baudChanges >= 3);
+  await until(() => seen.baudRates.length >= 4);
   expect(seen.state?.connected).toBe(false);
   printer.on = true;
   seen.sent.length = 0;
@@ -186,11 +186,41 @@ test("uploads a file, byte for byte", async () => {
   expect(job(t.seen)).toBe("none");
 });
 
+test("remembers the baud rate", async () => {
+  const first = setUp({ printerBaud: 1000000 });
+  await first.until(() => first.seen.state?.connected);
+  expect(first.seen.baudRates).toEqual([115200, 250000, 500000, 1000000]);
+  expect(first.seen.keptBaud).toEqual({ fixed: 0, last: 1000000 });
+
+  const next = setUp({ printerBaud: 1000000, baud: first.seen.keptBaud, on: false });
+  await next.until(() => next.seen.baudRates.length === 3);
+  expect(next.seen.baudRates).toEqual([1000000, 115200, 1000000]); // Marlin was still starting
+  next.printer.on = true;
+  await next.until(() => next.seen.state?.connected, 4);
+  expect(next.seen.state?.baud).toEqual({ rate: 1000000, automatic: true });
+});
+
+test("uses only the baud rate that somebody chose", async () => {
+  const { core, seen, until } = setUp({ printerBaud: 250000, baud: { fixed: 0, last: 250000 } });
+  await until(() => seen.state?.connected);
+  core.client("baud 123");
+  core.client("baud 500000");
+  await until(() => seen.keptBaud);
+  expect(seen.keptBaud).toEqual({ fixed: 500000, last: 250000 });
+  await until(() => seen.state?.connected === false);
+  await until(() => seen.baudRates.length >= 5);
+  expect(new Set(seen.baudRates.slice(1))).toEqual(new Set([500000]));
+  expect(seen.state?.baud).toEqual({ rate: 500000, automatic: false });
+  core.client("baud auto");
+  await until(() => seen.state?.connected);
+  expect(seen.keptBaud).toEqual({ fixed: 0, last: 250000 });
+});
+
 test("finds a printer that was left in binary mode", async () => {
   const { printer, seen, until } = setUp();
   printer.marlin.receive("M28 B1\n");
   await until(() => seen.state?.connected, 5);
-  expect(seen.baudChanges).toBe(0);
+  expect(seen.baudRates).toHaveLength(1);
 });
 
 test("uploads over serial when SPI does not work", async () => {

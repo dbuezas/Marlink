@@ -4,7 +4,7 @@
 //        U start an upload (name, size, 1 to print it, first bytes in hex), D a block of it in hex, E its end, X cancel it
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //        H a request of OctoPrint's API: method, path, body
-//   out: S serial data, B broadcast, R next baud rate, W wifi settings
+//   out: S serial data, B broadcast, R baud rate, W wifi settings, K baud settings to keep: fixed, last
 //        P a packet in hex, Q the same by SPI, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
 //        H the response: status, body
 //        M the file found: name, print, size of the last read, contents in hex
@@ -94,7 +94,12 @@ struct Host : marlink::Platform {
     frame('O', error);
   }
   std::string deviceId() override { return "host"; }
-  void nextBaudRate() override { frame('R', ""); }
+  void setBaudRate(uint32_t rate) override { frame('R', std::to_string(rate)); }
+  marlink::BaudSettings baud;
+  marlink::BaudSettings loadBaudSettings() override { return baud; }
+  void saveBaudSettings(const marlink::BaudSettings &settings) override {
+    frame('K', std::to_string(settings.fixed) + "\n" + std::to_string(settings.last));
+  }
   void broadcast(const std::string &json) override { frame('B', json); }
   void setWifi(std::string_view name, std::string_view password) override {
     frame('W', std::string(name) + "\n" + std::string(password));
@@ -103,7 +108,9 @@ struct Host : marlink::Platform {
 
 int main(int argc, char **argv) {
   Host host;
-  marlink::Marlink core(host, argc > 1 && std::string_view(argv[1]) == "--setup");
+  // Arguments: 1 without WiFi settings, and the baud settings kept from before
+  if (argc > 3) host.baud = {uint32_t(std::stoul(argv[2])), uint32_t(std::stoul(argv[3]))};
+  marlink::Marlink core(host, argc > 1 && argv[1][0] == '1');
   std::string line;
   while (std::getline(std::cin, line)) {
     if (line.empty()) continue;

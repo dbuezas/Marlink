@@ -36,6 +36,11 @@ type Value<F> = F extends { kind: "text" }
             : never;
 type Values<T> = { -readonly [K in keyof T]: Value<T[K]> };
 
+/** Marlink looks for the printer in this order, and people can choose one of them. */
+export const baudRates = [
+  115200, 250000, 500000, 1000000, 2000000, 3000000, 4000000, 5000000, 8000000, 57600,
+] as const;
+
 /** Everything the UI shows about the printer. Always sent whole, never as changes. */
 export const stateFields = {
   version: text(24),
@@ -44,6 +49,8 @@ export const stateFields = {
   connected: flag,
   machine: text(48),
   firmware: text(80),
+  /** The one in use now, and whether Marlink found it or somebody chose it. */
+  baud: group({ rate: count, automatic: flag }),
   heaters: list(8, { id: text(4), current: decimal, target: decimal }),
   job: group({
     status: choice("none", "printing", "paused", "uploading"),
@@ -73,6 +80,7 @@ export const commands = [
   "cancel",
   "files", // read the file list again
   "wifi", // network name, newline, password
+  "baud", // one of baudRates, or "auto"
 ] as const;
 
 export type State = Values<typeof stateFields>;

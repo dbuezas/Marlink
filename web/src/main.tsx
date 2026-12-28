@@ -5,6 +5,7 @@ import { data, online, send } from "./connection.ts";
 import { Controls } from "./controls.tsx";
 import { Files } from "./files.tsx";
 import { Job } from "./job.tsx";
+import { Settings } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { Temperatures } from "./temperatures.tsx";
 import { Terminal } from "./terminal.tsx";
@@ -12,7 +13,7 @@ import type { State } from "../../protocol/protocol.ts";
 
 function status(state: State | undefined): string {
   if (!online() || !state) return "Connecting to Marlink…";
-  return state.connected ? state.firmware : "Looking for the printer…";
+  return state.connected ? state.firmware : `Looking for the printer at ${state.baud.rate} baud…`;
 }
 
 function Dashboard(props: { state: State }): JSX.Element {
@@ -23,6 +24,7 @@ function Dashboard(props: { state: State }): JSX.Element {
       <Controls disabled={!props.state.connected || props.state.job.status !== "none"} />
       <Files files={data.files} busy={props.state.job.status !== "none"} />
       <Terminal />
+      <Settings baud={props.state.baud} disabled={props.state.job.status !== "none"} />
     </main>
   );
 }

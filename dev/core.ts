@@ -2,18 +2,31 @@
 const escape = (text: string) => text.replaceAll("\\", "\\\\").replaceAll("\n", "\\n");
 const unescape = (text: string) => text.replace(/\\(.)/g, (_, c: string) => (c === "n" ? "\n" : c));
 
+export interface BaudSettings {
+  fixed: number;
+  last: number;
+}
 export interface CoreEvents {
   serial(data: string): void;
   broadcast(json: string): void;
-  nextBaudRate?(): void;
+  baudRate?(rate: number): void;
+  keepBaud?(baud: BaudSettings): void;
   packet?(data: Uint8Array, spi: boolean): void;
   multipart?(result: string): void;
   wifi?(name: string, password: string): void;
 }
 
-export function startCore(events: CoreEvents, { setup = false } = {}) {
+export function startCore(
+  events: CoreEvents,
+  { setup = false, baud = { fixed: 0, last: 0 } } = {},
+) {
   const child = Bun.spawn(
-    [`${import.meta.dir}/../dist/marlink-host`, ...(setup ? ["--setup"] : [])],
+    [
+      `${import.meta.dir}/../dist/marlink-host`,
+      setup ? "1" : "0",
+      String(baud.fixed),
+      String(baud.last),
+    ],
     { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
   );
   // The upload that runs, if any: same steps as the web server's in firmware/esp32/web.cpp.
@@ -52,8 +65,11 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
           flow.blocks--;
           released.resolve();
           released = Promise.withResolvers();
-        } else if (line[0] === "R") events.nextBaudRate?.();
-        else if (line[0] === "W") {
+        } else if (line[0] === "R") events.baudRate?.(Number(data));
+        else if (line[0] === "K") {
+          const [fixed = 0, last = 0] = data.split("\n").map(Number);
+          events.keepBaud?.({ fixed, last });
+        } else if (line[0] === "W") {
           const [name = "", password = ""] = data.split("\n");
           events.wifi?.(name, password);
         }

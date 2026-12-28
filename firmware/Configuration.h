@@ -15,9 +15,6 @@
 #define BOARD BOARD_BTT_ESP32U
 #endif
 
-// Tried in this order until Marlin answers.
-#define PRINTER_BAUD_RATES 115200, 250000, 500000, 1000000, 2000000, 3000000, 4000000, 5000000, 8000000
-
 // http://marlink.local, and the name of the WiFi network it opens while it has none to join.
 #define DEVICE_NAME "marlink"
 

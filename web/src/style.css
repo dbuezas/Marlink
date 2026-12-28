@@ -54,7 +54,7 @@ main {
   align-items: start;
   gap: 16px;
 }
-main.stale {
+main.stale > :not(.settings) {
   opacity: 0.5;
 }
 section,
@@ -76,6 +76,7 @@ section {
   grid-row: span 2;
 }
 button,
+select,
 input {
   min-height: 36px;
   padding: 0 12px;

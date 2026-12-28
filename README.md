@@ -70,7 +70,7 @@ Good to have in Marlin's `Configuration_adv.h`, none of it is required:
 5. Join the WiFi network **marlink**, open <http://192.168.4.1>, and enter the name and password of your own network.
 6. Open <http://marlink.local>.
 
-The serial port must be enabled in Marlin (`SERIAL_PORT`, `SERIAL_PORT_2` or `SERIAL_PORT_3`), at any usual baud rate.
+The serial port must be enabled in Marlin (`SERIAL_PORT`, `SERIAL_PORT_2` or `SERIAL_PORT_3`). Marlink finds its baud rate and remembers it. You can also choose one in the Settings of the dashboard.
 
 Coming from ESP3D with the `min_spiffs` partitions? Skip the USB: install your board's `-update.bin` from ESP3D's own update page. Marlink keeps your WiFi network.
 

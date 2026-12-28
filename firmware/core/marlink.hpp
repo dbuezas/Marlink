@@ -2,6 +2,7 @@
 // Not thread safe: the platform calls it from one task.
 #pragma once
 #include <deque>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,11 +14,18 @@
 
 namespace marlink {
 
+// Kept through restarts. 0: none.
+struct BaudSettings {
+  uint32_t fixed = 0;  // somebody chose it: no other one is tried
+  uint32_t last = 0;   // where Marlin answered the last time
+};
+
 // What the core needs from the board it runs on.
 class Platform : public Upload::Port {
  public:
-  // The printer does not answer: try the next baud rate.
-  virtual void nextBaudRate() = 0;
+  virtual void setBaudRate(uint32_t rate) = 0;
+  virtual BaudSettings loadBaudSettings() = 0;
+  virtual void saveBaudSettings(const BaudSettings &settings) = 0;
   // To every connected web client.
   virtual void broadcast(const std::string &json) = 0;
   // The same for ever, different for every device, like a UUID.
@@ -75,6 +83,9 @@ class Marlink : private Upload::Port {
   bool isQueued(std::string_view gcode) const;
   void print(std::string_view path);
   void poll();
+  void useBaudRate(uint32_t rate);
+  uint32_t nextBaudRate();
+  void chooseBaudRate(std::string_view choice);
   void forgetPrinter();
   void onAcknowledged(const std::string &gcode);
   void log(char direction, std::string_view line);
@@ -98,6 +109,9 @@ class Marlink : private Upload::Port {
   // When each thing was last heard from Marlin. poll() asks for whatever is too old, so it makes no difference
   // whether Marlin reports by itself.
   uint32_t heatersAt_ = 0, jobAt_ = 0, identityAt_ = 0;
+  BaudSettings baud_;
+  uint32_t baudRate_ = 0;                           // in use now
+  size_t triedRate_ = std::size(BAUD_RATES) - 1;  // the search goes on after this one
   bool askedBinary_ = false;  // looking for the printer, and waiting whether it is in binary mode
   uint32_t askedBinaryAt_ = 0;
   // What this Marlin can do, from M115.
