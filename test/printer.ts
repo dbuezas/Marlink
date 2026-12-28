@@ -61,7 +61,9 @@ export function setUp({
       now += 100;
       if (printer.on) printer.marlin.advance(0.1);
       c.tick(now);
-      await Bun.sleep(1);
+      // Its answer comes after everything it had to say before. Without waiting for that, a busy computer makes the
+      // simulated clock run ahead of the core, which then takes the printer for a silent one.
+      await c.octoprint("GET", "/api/version", "");
     }
   }
   return { core: c, seen, printer, until };
