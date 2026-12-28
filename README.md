@@ -7,7 +7,7 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
   <img alt="The dashboard: temperatures, controls, files and terminal" src="docs/dashboard-light.png">
 </picture>
 
-- **Uploads in a second.** A 3.66 MB Benchy takes 1.2 s to the SD card of my printer, or 0.5 s when compressed with [gcode-compress](https://github.com/dbuezas/gcode-compress). [What yours can do](#how-fast) depends on its connection and its Marlin.
+- **Uploads in a second.** A 3.66 MB Benchy takes 1.4 s to the SD card of my printer, or 0.5 s when compressed with [gcode-compress](https://github.com/dbuezas/gcode-compress). [What yours can do](#how-fast) depends on its connection and its Marlin.
 - **Prints straight from Orca Slicer**, with "Upload and Print".
 - **Home Assistant finds it by itself.** Nothing to install there.
 - **Nothing to set up.** It finds the printer and its baud rate. You only tell it your WiFi.
@@ -18,16 +18,19 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
 
-| Each row adds to the one above                                                |      Time |                |
-| ----------------------------------------------------------------------------- | --------: | -------------: |
-| Serial at 8 Mbaud, any Marlin                                                 |      36 s |                |
-| + [my changes to Marlin](https://github.com/MarlinFirmware/Marlin/pull/29171) |     4.7 s |      8x faster |
-| + SPI instead of serial                                                       |     1.2 s |     30x faster |
-| + [gcode-compress](#smaller-files-with-gcode-compress)                        | **0.5 s** | **70x faster** |
+|                                                          |       Time |                 |
+| -------------------------------------------------------- | ---------: | --------------: |
+| G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |                 |
+| Binary, serial at 1 Mbaud                                |       50 s |     1.3x faster |
+| Binary, serial at 8 Mbaud \*                             |      4.7 s |      14x faster |
+| + G-code delta \*                                        |      1.3 s |      48x faster |
+| + deflate instead of delta \*                            |      1.3 s |      48x faster |
+| + delta and deflate \*                                   |     0.85 s |      75x faster |
+| + SPI instead of serial \*                               | **0.48 s** | **130x faster** |
 
-No SPI on your mainboard? Over serial, gcode-compress brings the 4.7 s down to 0.9 s.
+\* With my changes to Marlin, which are not merged yet: [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171) and [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167). Pull requests for deflate and SPI come after them. SPI needs a mainboard with an STM32H7.
 
-Marlink uses the fastest way your printer offers, by itself. My changes are not in the official Marlin yet, and SPI needs a mainboard with an STM32H7. Over serial, the baud rate is the limit: 115200 baud carries at most 11.5 KB per second.
+Delta and deflate are the two steps of [gcode-compress](#smaller-files-with-gcode-compress). Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
 
 ### Smaller files with gcode-compress
 
@@ -36,10 +39,11 @@ Marlink uses the fastest way your printer offers, by itself. My changes are not 
 | 3DBenchy                         |    Size |              |
 | -------------------------------- | ------: | -----------: |
 | G-code                           | 3663 KB |              |
-| G-code delta + heatshrink        |  705 KB | 5.2x smaller |
+| G-code delta                     |  984 KB | 3.7x smaller |
+| Deflate                          |  977 KB | 3.7x smaller |
 | G-code delta + deflate (default) |  594 KB | 6.2x smaller |
 
-Compressing it takes about 0.05 s on a MacBook Air M5. Install it with `pipx install gcode-compress` and set it as post-processing script in OrcaSlicer, PrusaSlicer or Bambu Studio, or use [its OrcaSlicer plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed). The printer needs a Marlin with my changes, which unpack it.
+Compressing it takes about 0.05 s on a MacBook Air M5. Install it with `pipx install gcode-compress` and set it as post-processing script in OrcaSlicer, PrusaSlicer or Bambu Studio, or use [its OrcaSlicer plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed). The printer needs a Marlin with [my changes](#how-fast), which unpack it.
 
 ## What you need
 
@@ -53,7 +57,7 @@ A printer with Marlin and an SD card, and one of these boards:
 
 Good to have in Marlin's `Configuration_adv.h`, none of it is required:
 
-- `BINARY_FILE_TRANSFER`: much faster uploads, and files arrive complete. Without it, comments are left out, and the preview image with them.
+- `BINARY_FILE_TRANSFER`: faster uploads, and files arrive complete. Without it, comments are left out, and the preview image with them.
 - `EMERGENCY_PARSER`: cancel a print while it heats, and resume one with its head parked.
 - `LONG_FILENAME_HOST_SUPPORT` and `LONG_FILENAME_WRITE_SUPPORT`: files keep their long names.
 
