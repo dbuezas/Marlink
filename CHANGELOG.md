@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed: an upload that Marlin refused could delete another file from the SD card. Please update.
+- Fixed: files with `+`, `=` or `,` in their name did not arrive.
+
 ## 0.1.0
 
 The first version, for the ESP32.
