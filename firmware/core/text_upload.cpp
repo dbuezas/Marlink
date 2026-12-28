@@ -85,7 +85,8 @@ void TextUpload::progress() {
       if (finished_ && !lineReady_ && blocks_.empty()) enter(Phase::close);
       return;
     case Phase::close: return saved_ ? enter(Phase::idle) : fail("The printer did not save the file");
-    case Phase::stop: return enter(Phase::remove);
+    // Never opened: a file with this name is an older one of the user.
+    case Phase::stop: return enter(saving_ ? Phase::remove : Phase::idle);
     default: return;
   }
 }

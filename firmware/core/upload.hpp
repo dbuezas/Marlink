@@ -115,7 +115,10 @@ class BinaryUpload : public Upload {
   uint32_t now_ = 0, since_ = 0;       // since_: the last progress in this phase
   uint8_t sync_ = 0, tries_ = 0;
   size_t blockSize_ = 0;
-  bool acked_ = false, answered_ = false, opened_ = false, finished_ = false;
+  bool acked_ = false, answered_ = false, finished_ = false;
+  // Marlin said that it has the file open. Only then it may be told to abort: Marlin deletes the file it selected last,
+  // and without an open transfer that is some other file of the user.
+  bool opened_ = false;
   std::deque<Block *> waiting_;
   std::deque<Sent> window_;
   uint32_t acknowledged_ = 0;

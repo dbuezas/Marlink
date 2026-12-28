@@ -48,6 +48,7 @@ test("does not send the file when Marlin cannot open it", async () => {
   t.printer.marlin.disk = "broken";
   expect(await upload(t, "part.gcode", bytes("G1 X1"))).toContain("cannot open");
   expect(t.seen.sent.filter((line) => line.includes("G1 X1"))).toEqual([]);
+  expect(t.seen.sent.filter((line) => line.includes("M30"))).toEqual([]);
 });
 
 test("a cancelled text upload leaves no file, and the printer usable", async () => {

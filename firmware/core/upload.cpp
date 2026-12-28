@@ -110,7 +110,9 @@ void BinaryUpload::next() {
     case Phase::enter: return enter(Phase::sync);
     case Phase::sync: return enter(Phase::query);
     case Phase::query: return enter(Phase::open);
-    case Phase::open: return enter(Phase::data);
+    case Phase::open:
+      opened_ = true;
+      return enter(Phase::data);
     case Phase::data: return enter(Phase::close);
     case Phase::close: return enter(Phase::leave);
     case Phase::drain: return enter(Phase::resync);
@@ -156,7 +158,6 @@ void BinaryUpload::sendControl() {
     case Phase::query: type = QUERY; break;
     case Phase::open:
       type = OPEN;
-      opened_ = true;  // from here on Marlin may have the file open, even if its answer never comes
       control_[Block::HEADER] = 0;      // a real transfer, not a test
       control_[Block::HEADER + 1] =
           (packing_.compressor == 'H' ? 1 : 0) | (packing_.delta ? 2 : 0) | (packing_.compressor == 'D' ? 4 : 0);
@@ -257,6 +258,8 @@ void BinaryUpload::onLine(std::string_view line) {
   if (startsWith(line, "fe")) return fail("The printer gave the transfer up");
   if (!cleaningUp()) {
     if (startsWith(line, "PFT:busy")) return fail("The printer is busy with its SD card");
+    if (phase_ == Phase::close && startsWith(line, "PFT:") && !startsWith(line, "PFT:success"))
+      opened_ = false;  // Marlin ended the transfer by itself
     if (startsWith(line, "PFT:fail") || startsWith(line, "PFT:ioerror") || startsWith(line, "PFT:invalid"))
       return fail(reason_.empty() ? "The printer cannot write the file" : "The printer cannot write the file: " + reason_);
   }

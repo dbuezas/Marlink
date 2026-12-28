@@ -244,6 +244,15 @@ test("uploads over serial when SPI does not work", async () => {
   expect(t.printer.spiPackets).toBe(1); // one try, then no more
 });
 
+test("a refused upload deletes no other file", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  const before = t.printer.marlin.files.map((f) => f.name);
+  t.printer.marlin.disk = "broken";
+  expect(await upload(t, "new.gcode", gcode(100))).toContain("cannot write the file");
+  expect(t.printer.marlin.files.map((f) => f.name)).toEqual(before);
+});
+
 test("replaces what Marlin does not take in a file name", async () => {
   const t = setUp();
   expect(await upload(t, 'a+b=c,d;e[f] (g) & @h "i".gcode', gcode(100))).toBe("");
