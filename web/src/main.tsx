@@ -13,18 +13,29 @@ import type { State } from "../../protocol/protocol.ts";
 
 function status(state: State | undefined): string {
   if (!online() || !state) return "Connecting to Marlink…";
+  if (state.card) return state.connected ? "WiFi SD card" : state.firmware;
   return state.connected ? state.firmware : `Looking for the printer at ${state.baud.rate} baud…`;
 }
 
 function Dashboard(props: { state: State }): JSX.Element {
   return (
     <main classList={{ stale: !online() || !props.state.connected }}>
-      <Job job={props.state.job} />
-      <Temperatures heaters={props.state.heaters} busy={props.state.job.status !== "none"} />
-      <Controls disabled={!props.state.connected || props.state.job.status !== "none"} />
-      <Files files={data.files} busy={props.state.job.status !== "none"} />
-      <Terminal />
-      <Settings baud={props.state.baud} disabled={props.state.job.status !== "none"} />
+      <Show when={!props.state.card || props.state.job.status !== "none"}>
+        <Job job={props.state.job} card={props.state.card} />
+      </Show>
+      <Show when={!props.state.card}>
+        <Temperatures heaters={props.state.heaters} busy={props.state.job.status !== "none"} />
+        <Controls disabled={!props.state.connected || props.state.job.status !== "none"} />
+      </Show>
+      <Files
+        files={data.files}
+        busy={props.state.job.status !== "none"}
+        printable={!props.state.card}
+      />
+      <Show when={!props.state.card}>
+        <Terminal />
+        <Settings baud={props.state.baud} disabled={props.state.job.status !== "none"} />
+      </Show>
     </main>
   );
 }
@@ -37,7 +48,7 @@ function App(): JSX.Element {
           <h1>{data.state?.machine || "Marlink"}</h1>
           <p>{status(data.state)}</p>
         </div>
-        <Show when={data.state?.connected}>
+        <Show when={data.state?.connected && !data.state.card}>
           <button class="danger" onClick={() => send("gcode", "M112")}>
             Emergency stop
           </button>

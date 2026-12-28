@@ -10,6 +10,7 @@
     "build:web": "bun web/build.ts",
     "build:host": "bun run generate && bun firmware/host/build.ts",
     "build:esp32": "bun run generate && bun run build:web && pio run -d firmware -e esp32",
+    "build:esp8266": "bun run generate && bun run build:web && pio run -d firmware -e esp8266",
     "release": "bun firmware/release.ts",
     "dev": "bun run build:host && bun dev/server.ts",
     "test": "bun run build:host && bun test",

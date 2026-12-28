@@ -1,11 +1,15 @@
-import { createMemo, createSignal, For, type JSX } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { PrinterFile } from "../../protocol/protocol.ts";
 import { Confirm } from "./confirm.tsx";
 import { send, upload } from "./connection.ts";
 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 
-export function Files(props: { files: PrinterFile[]; busy: boolean }): JSX.Element {
+export function Files(props: {
+  files: PrinterFile[];
+  busy: boolean;
+  printable: boolean;
+}): JSX.Element {
   const [search, setSearch] = createSignal("");
   const found = createMemo(() => {
     const text = search().toLowerCase();
@@ -52,13 +56,15 @@ export function Files(props: { files: PrinterFile[]; busy: boolean }): JSX.Eleme
               <span class="name" title={file.path}>
                 {file.name} <small class="muted">{megabytes(file.size)}</small>
               </span>
-              <Confirm
-                question="Start?"
-                disabled={props.busy}
-                onConfirm={() => send("print", file.path)}
-              >
-                Print
-              </Confirm>
+              <Show when={props.printable}>
+                <Confirm
+                  question="Start?"
+                  disabled={props.busy}
+                  onConfirm={() => send("print", file.path)}
+                >
+                  Print
+                </Confirm>
+              </Show>
             </li>
           )}
         </For>

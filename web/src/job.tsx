@@ -17,7 +17,7 @@ function duration(seconds: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-export function Job(props: { job: State["job"] }): JSX.Element {
+export function Job(props: { job: State["job"]; card: boolean }): JSX.Element {
   const percent = () => (props.job.total ? (100 * props.job.done) / props.job.total : 0);
   return (
     <section class="wide">
@@ -59,9 +59,11 @@ export function Job(props: { job: State["job"] }): JSX.Element {
                 Resume
               </button>
             </Show>
-            <Confirm question="Really cancel?" onConfirm={() => send("cancel")}>
-              Cancel
-            </Confirm>
+            <Show when={!props.card}>
+              <Confirm question="Really cancel?" onConfirm={() => send("cancel")}>
+                Cancel
+              </Confirm>
+            </Show>
           </span>
         </div>
       </Show>

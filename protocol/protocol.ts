@@ -46,6 +46,8 @@ export const stateFields = {
   version: text(24),
   /** No WiFi network configured yet: the UI shows only the WiFi form. */
   setup: flag,
+  /** A WiFi SD card: it has files and nothing else. Then `connected` is about the card, `firmware` what is wrong. */
+  card: flag,
   connected: flag,
   machine: text(48),
   firmware: text(80),
