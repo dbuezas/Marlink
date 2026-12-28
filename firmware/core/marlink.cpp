@@ -1,0 +1,340 @@
+#include "marlink.hpp"
+
+#include <cstdlib>
+
+#include "../Configuration.h"
+
+namespace marlink {
+namespace {
+
+constexpr uint32_t REFRESH_MS = 2500;           // ask again for anything older than this
+constexpr uint32_t ANSWER_TIMEOUT_MS = 10000;   // Marlin says "busy" every 2 s during long commands
+constexpr uint32_t DISCOVERY_TIMEOUT_MS = 1500; // the same while looking for a printer
+constexpr uint32_t PUBLISH_MS = 250;
+constexpr size_t MAX_LINE = 512;
+constexpr size_t MAX_QUEUE = 64;
+
+bool startsWith(std::string_view text, std::string_view start) { return text.substr(0, start.size()) == start; }
+bool contains(std::string_view text, std::string_view part) { return text.find(part) != text.npos; }
+
+std::string_view trim(std::string_view text) {
+  while (!text.empty() && uint8_t(text.front()) <= ' ') text.remove_prefix(1);
+  while (!text.empty() && uint8_t(text.back()) <= ' ') text.remove_suffix(1);
+  return text;
+}
+
+// The text between two marks, or to the end of the line.
+std::string_view between(std::string_view text, std::string_view start, std::string_view end) {
+  const size_t at = text.find(start);
+  if (at == text.npos) return {};
+  text.remove_prefix(at + start.size());
+  return trim(text.substr(0, text.find(end)));
+}
+
+bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+uint32_t toCount(std::string_view text) { return strtoul(std::string(text).c_str(), nullptr, 10); }
+
+// Marlin's emergency parser acts on these at once, even when it is busy.
+bool isEmergency(std::string_view gcode) {
+  for (const auto code : {"M108", "M112", "M410", "M876"})
+    if (startsWith(gcode, code) && (gcode.size() == 4 || !isDigit(gcode[4]))) return true;
+  return false;
+}
+
+template <class Work>
+void eachLine(std::string_view text, Work work) {
+  while (!text.empty()) {
+    const size_t end = text.find('\n');
+    const auto line = trim(text.substr(0, end));
+    if (!line.empty()) work(line);
+    if (end == text.npos) break;
+    text.remove_prefix(end + 1);
+  }
+}
+
+}  // namespace
+
+Marlink::Marlink(Platform &platform, bool setup) : platform_(platform) {
+  state_.version = VERSION;
+  state_.setup = setup;
+}
+
+void Marlink::onSerial(std::string_view data) {
+  for (const char c : data) {
+    if (c == '\n') {
+      const std::string line(trim(partial_));
+      partial_.clear();
+      if (!line.empty()) onLine(line);
+    } else if (partial_.size() < MAX_LINE)
+      partial_ += c;
+  }
+}
+
+void Marlink::onLine(std::string_view line) {
+  if (line == "start") {  // Marlin restarted
+    forgetPrinter();
+    log('<', line);
+    return;
+  }
+  const bool ok = line == "ok" || startsWith(line, "ok ");
+  const bool heaters = contains(line, "T:") && contains(line, " /");
+  // While it waits for a temperature, Marlin prints "W:" instead of "busy".
+  if (startsWith(line, "echo:busy") || contains(line, " W:")) aliveAt_ = now_;
+
+  const bool quiet = heaters || startsWith(line, "echo:busy") || (inFlight_ && queue_.front().quiet);
+  if (!quiet) log('<', line);
+
+  if (heaters)
+    parseHeaters(line);
+  else if (line == "Begin file list") {
+    files_.clear();
+    listing_ = true;
+  } else if (line == "End file list") {
+    listing_ = false;
+    publishFiles();
+  } else if (listing_)
+    parseFile(line);
+  else if (contains(line, "FIRMWARE_NAME:"))
+    parseIdentity(line);
+  else if (contains(line, "SD printing byte ")) {
+    const auto position = between(line, "SD printing byte ", "/");
+    state_.job.done = toCount(position);
+    state_.job.total = toCount(between(line, "/", " "));
+    jobAt_ = now_;
+    auto &status = state_.job.status;
+    if (status == State::Job::Status::none) status = State::Job::Status::printing;
+    if (status == State::Job::Status::paused) {
+      if (!pausedAtKnown_) {
+        pausedAt_ = state_.job.done;
+        pausedAtKnown_ = true;
+      } else if (state_.job.done != pausedAt_)
+        status = State::Job::Status::printing;
+    }
+  } else if (contains(line, "Not SD printing") || contains(line, "Done printing file")) {
+    state_.job = {};
+    fileAsked_ = false;
+    jobAt_ = now_;
+  } else if (startsWith(line, "Current file: ")) {
+    const auto names = between(line, "Current file: ", "\n");
+    const size_t space = names.find(' ');  // the long name follows the 8.3 one
+    state_.job.file = space == names.npos ? names : trim(names.substr(space));
+  } else if (startsWith(line, "//action:pause")) {
+    state_.job.status = State::Job::Status::paused;
+    pausedAtKnown_ = false;
+  } else if (startsWith(line, "//action:resume")) {
+    if (state_.job.status == State::Job::Status::paused) state_.job.status = State::Job::Status::printing;
+  } else if (contains(line, "SD card ok") || startsWith(line, "Done saving file"))
+    filesWanted_ = true;
+  else if (contains(line, "SD card released")) {
+    files_.clear();
+    publishFiles();
+  }
+
+  if (ok && inFlight_) {
+    const std::string gcode = queue_.front().text;
+    queue_.pop_front();
+    inFlight_ = false;
+    state_.connected = true;
+    onAcknowledged(gcode);
+    sendNext();
+  }
+}
+
+void Marlink::onAcknowledged(const std::string &gcode) {
+  if (gcode == "M25" && state_.job.status == State::Job::Status::printing) {
+    state_.job.status = State::Job::Status::paused;
+    pausedAtKnown_ = false;
+  }
+  if (gcode == "M24" && state_.job.status == State::Job::Status::paused)
+    state_.job.status = State::Job::Status::printing;
+  if (gcode == "M24" || gcode == "M25" || gcode == "M524") jobAt_ = now_ - REFRESH_MS;
+}
+
+// "ok T:210.0 /210.0 B:60.0 /60.0 T0:210.0 /210.0 T1:25.0 /0.0 @:0 B@:0"
+void Marlink::parseHeaters(std::string_view line) {
+  decltype(state_.heaters) heaters;
+  const bool several = contains(line, "T1:");
+  for (size_t at = 0; at < line.size();) {
+    const size_t colon = line.find(':', at);
+    if (colon == line.npos) break;
+    size_t start = colon;
+    while (start > at && line[start - 1] != ' ') start--;
+    const auto id = line.substr(start, colon - start);
+    const std::string rest(line.substr(colon + 1, 32));
+    char *end;
+    const float current = strtof(rest.c_str(), &end);
+    at = colon + 1;
+    while (*end == ' ') end++;
+    if (end == rest.c_str() || *end != '/') continue;  // powers ("@:127") have no target
+    // With several hotends "T:" repeats the active one; with one, "T0:" may repeat "T:".
+    if (id == (several ? "T" : "T0")) continue;
+    if (auto *heater = heaters.add()) {
+      heater->id = id;
+      heater->current = current;
+      heater->target = strtof(end + 1, nullptr);
+    }
+  }
+  state_.heaters = heaters;
+  heatersAt_ = now_;
+}
+
+// "DIR/FILE~1.GCO 12345 Dir/File with a long name.gcode"
+void Marlink::parseFile(std::string_view line) {
+  const size_t space = line.find(' ');
+  if (space == line.npos || files_.size() >= MAX_FILES) return;
+  auto rest = trim(line.substr(space));
+  const size_t digits = rest.find_first_not_of("0123456789");
+  if (!digits || rest.empty()) return;
+  File file;
+  file.path = line.substr(0, space);
+  file.size = toCount(rest.substr(0, digits));
+  const auto longName = digits == rest.npos ? std::string_view{} : trim(rest.substr(digits));
+  file.name = longName.empty() ? line.substr(0, space) : longName;
+  files_.push_back(file);
+}
+
+void Marlink::parseIdentity(std::string_view line) {
+  state_.firmware = between(line, "FIRMWARE_NAME:", " SOURCE_CODE_URL:");
+  state_.machine = between(line, "MACHINE_TYPE:", " EXTRUDER_COUNT:");
+  identified_ = true;
+  filesWanted_ = true;
+}
+
+void Marlink::forgetPrinter() {
+  const auto setup = state_.setup;
+  state_ = {};
+  state_.version = VERSION;
+  state_.setup = setup;
+  queue_.clear();  // an old "print" must not start when the printer comes back
+  inFlight_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
+}
+
+void Marlink::send(std::string_view gcode, bool quiet) {
+  if (isEmergency(gcode)) {
+    log('>', gcode);
+    platform_.serialWrite(std::string(gcode) + "\n");
+    return;
+  }
+  if (queue_.size() >= MAX_QUEUE) {
+    log('!', "Too many commands waiting, dropped: " + std::string(gcode));
+    return;
+  }
+  queue_.push_back({std::string(gcode), quiet});
+  sendNext();
+}
+
+void Marlink::sendNext() {
+  if (inFlight_ || queue_.empty()) return;
+  inFlight_ = true;
+  aliveAt_ = now_;
+  const Line &line = queue_.front();
+  if (!line.quiet) log('>', line.text);
+  platform_.serialWrite(line.text + "\n");
+}
+
+void Marlink::poll() {
+  if (inFlight_) {
+    if (now_ - aliveAt_ < (state_.connected ? ANSWER_TIMEOUT_MS : DISCOVERY_TIMEOUT_MS)) return;
+    // Lost bytes look the same as a printer that is off: start over in both cases.
+    const bool wasConnected = state_.connected;
+    forgetPrinter();
+    if (!wasConnected) platform_.nextBaudRate();
+    return;
+  }
+  if (!identified_) {
+    if (now_ - identityAt_ < DISCOVERY_TIMEOUT_MS) return;
+    identityAt_ = now_;
+    send("M115", true);
+  } else if (now_ - heatersAt_ >= REFRESH_MS)
+    send("M105", true);
+  else if (now_ - jobAt_ >= REFRESH_MS)
+    send("M27", true);
+  else if (state_.job.status != State::Job::Status::none && !fileAsked_) {
+    fileAsked_ = true;
+    send("M27 C", true);
+  } else if (filesWanted_ && state_.job.status == State::Job::Status::none) {
+    // Not during a print: reading the directory competes with reading the G-code.
+    filesWanted_ = false;
+    send("M20 L", true);
+  }
+}
+
+void Marlink::onClientMessage(std::string_view message) {
+  const size_t space = message.find(' ');
+  const auto argument = space == message.npos ? std::string_view{} : message.substr(space + 1);
+  switch (commandNamed(message.substr(0, space))) {
+    case Command::gcode:
+      eachLine(argument, [this](std::string_view line) { send(line); });
+      break;
+    case Command::print:
+      if (state_.job.status != State::Job::Status::none || argument.empty() || contains(argument, "\n")) break;
+      send("M23 " + std::string(argument));
+      send("M24");
+      break;
+    case Command::pause:
+      send("M25");
+      break;
+    case Command::resume:
+      send("M24");
+      break;
+    case Command::cancel:
+      send("M524");
+      break;
+    case Command::files:
+      filesWanted_ = true;
+      break;
+    case Command::wifi: {
+      const size_t end = argument.find('\n');
+      if (end != argument.npos) platform_.setWifi(argument.substr(0, end), argument.substr(end + 1));
+      break;
+    }
+    case Command::unknown:
+      break;
+  }
+}
+
+void Marlink::onClientConnected() {
+  published_.clear();
+  publishedAt_ = now_ - PUBLISH_MS;
+  publishFiles();
+}
+
+void Marlink::log(char direction, std::string_view line) {
+  Json json;
+  json.open('{');
+  json.key("log");
+  json.value(std::string(1, direction) + " " + std::string(line));
+  json.close('}');
+  platform_.broadcast(json.str());
+}
+
+void Marlink::publishFiles() {
+  Json json;
+  json.open('{');
+  json.key("files");
+  json.array(files_);
+  json.close('}');
+  platform_.broadcast(json.str());
+}
+
+void Marlink::publish() {
+  if (now_ - publishedAt_ < PUBLISH_MS) return;
+  Json json;
+  json.open('{');
+  json.key("state");
+  json.value(state_);
+  json.close('}');
+  if (json.str() == published_) return;
+  published_ = std::move(json.str());
+  publishedAt_ = now_;
+  platform_.broadcast(published_);
+}
+
+void Marlink::tick(uint32_t now) {
+  now_ = now;
+  poll();
+  publish();
+}
+
+}  // namespace marlink

@@ -1,0 +1,79 @@
+// The only definition of what the firmware and the web UI say to each other.
+// TypeScript types are inferred from it; generate.ts writes the C++ side.
+
+const text = <const N extends number>(max: N) => ({ kind: "text", max }) as const;
+const flag = { kind: "flag" } as const;
+const count = { kind: "count" } as const;
+const decimal = { kind: "decimal" } as const;
+const choice = <const T extends readonly string[]>(...values: T) =>
+  ({ kind: "choice", values }) as const;
+const list = <const T extends Fields>(max: number, item: T) =>
+  ({ kind: "list", max, item }) as const;
+const group = <const T extends Fields>(fields: T) => ({ kind: "group", fields }) as const;
+
+export type Field =
+  | { readonly kind: "text"; readonly max: number }
+  | { readonly kind: "flag" | "count" | "decimal" }
+  | { readonly kind: "choice"; readonly values: readonly string[] }
+  | { readonly kind: "list"; readonly max: number; readonly item: Fields }
+  | { readonly kind: "group"; readonly fields: Fields };
+export interface Fields {
+  readonly [name: string]: Field;
+}
+
+type Value<F> = F extends { kind: "text" }
+  ? string
+  : F extends { kind: "flag" }
+    ? boolean
+    : F extends { kind: "count" | "decimal" }
+      ? number
+      : F extends { kind: "choice"; values: readonly (infer V)[] }
+        ? V
+        : F extends { kind: "list"; item: infer I }
+          ? Values<I>[]
+          : F extends { kind: "group"; fields: infer G }
+            ? Values<G>
+            : never;
+type Values<T> = { -readonly [K in keyof T]: Value<T[K]> };
+
+/** Everything the UI shows about the printer. Always sent whole, never as changes. */
+export const stateFields = {
+  version: text(24),
+  /** No WiFi network configured yet: the UI shows only the WiFi form. */
+  setup: flag,
+  connected: flag,
+  machine: text(48),
+  firmware: text(80),
+  heaters: list(8, { id: text(4), current: decimal, target: decimal }),
+  job: group({
+    status: choice("none", "printing", "paused"),
+    file: text(128),
+    done: count,
+    total: count,
+  }),
+} as const satisfies Fields;
+
+export const fileFields = {
+  /** What Marlin opens (8.3 names). */
+  path: text(128),
+  /** What people read. */
+  name: text(128),
+  size: count,
+} as const satisfies Fields;
+
+/** UI to firmware, as text: the command, a space, its argument. */
+export const commands = [
+  "gcode", // lines of G-code
+  "print", // a file's path
+  "pause",
+  "resume",
+  "cancel",
+  "files", // read the file list again
+  "wifi", // network name, newline, password
+] as const;
+
+export type State = Values<typeof stateFields>;
+export type PrinterFile = Values<typeof fileFields>;
+export type Command = (typeof commands)[number];
+/** Firmware to UI, as JSON: exactly one of these keys. */
+export type Message = { state: State } | { files: PrinterFile[] } | { log: string };

@@ -1,0 +1,6 @@
+import { mkdir } from "node:fs/promises";
+import { $ } from "bun";
+
+const root = `${import.meta.dir}/../..`;
+await mkdir(`${root}/dist`, { recursive: true });
+await $`c++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined ${root}/firmware/core/marlink.cpp ${root}/firmware/host/main.cpp -o ${root}/dist/marlink-host`;

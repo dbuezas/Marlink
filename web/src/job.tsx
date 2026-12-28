@@ -1,0 +1,35 @@
+import { type JSX, Show } from "solid-js";
+import type { State } from "../../protocol/protocol.ts";
+import { Confirm } from "./confirm.tsx";
+import { send } from "./connection.ts";
+
+export function Job(props: { job: State["job"] }): JSX.Element {
+  const percent = () => (props.job.total ? (100 * props.job.done) / props.job.total : 0);
+  return (
+    <section class="wide">
+      <Show when={props.job.status !== "none"} fallback={<h2>Ready. Pick a file to print.</h2>}>
+        <div class="row">
+          <h2>{props.job.file || "Printing"}</h2>
+          <strong>{percent().toFixed(1)}%</strong>
+        </div>
+        <progress max="100" value={percent()} />
+        <div class="row">
+          <span class="muted">{props.job.status === "paused" ? "Paused" : "Printing"}</span>
+          <span>
+            <Show
+              when={props.job.status === "paused"}
+              fallback={<button onClick={() => send("pause")}>Pause</button>}
+            >
+              <button class="primary" onClick={() => send("resume")}>
+                Resume
+              </button>
+            </Show>
+            <Confirm question="Really cancel?" onConfirm={() => send("cancel")}>
+              Cancel
+            </Confirm>
+          </span>
+        </div>
+      </Show>
+    </section>
+  );
+}
