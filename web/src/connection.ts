@@ -29,6 +29,15 @@ function connect() {
 }
 connect();
 
+/** Sends a file to the printer's SD card. Its progress is in the state, like that of a print. */
+export async function upload(file: File) {
+  const response = await fetch(`/upload?name=${encodeURIComponent(file.name)}`, {
+    method: "POST",
+    body: file,
+  }).catch(() => undefined);
+  if (!response) setLog((lines) => [...lines, "! Upload failed: the connection was lost"]);
+}
+
 export function send(command: Command, argument = "") {
   if (online()) socket.send(argument ? `${command} ${argument}` : command);
 }

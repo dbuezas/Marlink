@@ -7,6 +7,7 @@ export interface CoreEvents {
   broadcast(json: string): void;
   nextBaudRate?(): void;
   packet?(data: Uint8Array): void;
+  multipart?(result: string): void;
   wifi?(name: string, password: string): void;
 }
 
@@ -36,6 +37,7 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
         if (line[0] === "S") events.serial(data);
         else if (line[0] === "B") events.broadcast(data);
         else if (line[0] === "P") events.packet?.(Uint8Array.fromHex(data));
+        else if (line[0] === "M") events.multipart?.(data);
         else if (line[0] === "Y") ready.resolve(Number(data));
         else if (line[0] === "O") {
           ended.resolve(data);
@@ -73,6 +75,8 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
 
   return {
     upload,
+    multipart: (boundary: string, piece: number, body: Uint8Array) =>
+      frame("M", `${boundary}\n${piece}\n${body.toHex()}`),
     cancelUpload: (reason: string) => frame("X", reason),
     serial: (data: string) => frame("S", data),
     client: (message: string) => frame("C", message),

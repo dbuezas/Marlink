@@ -11,6 +11,7 @@
 
 #include "../core/generated/page.hpp"
 #include "../core/json.hpp"
+#include "../core/multipart.hpp"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_ota_ops.h"
@@ -19,6 +20,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "guard.hpp"
+#include "lwip/sockets.h"
 #include "printer.hpp"
 
 namespace web {
@@ -146,28 +148,48 @@ static std::string queryValue(httpd_req_t *request, const char *key) {
   return decoded;
 }
 
-static std::string receiveUpload(httpd_req_t *request) {
-  const std::string name = queryValue(request, "name");
-  const size_t blockSize = printer::startUpload(name, request->content_len, queryValue(request, "print") == "1");
-  for (size_t left = request->content_len; blockSize && left;) {
+// Passes a file on to the printer. read: like httpd_req_recv(), 0 at the end of the file.
+template <class Read>
+static std::string pass(const std::string &name, size_t size, bool print, Read read) {
+  const size_t blockSize = printer::startUpload(name, size, print);
+  for (bool more = blockSize > 0; more;) {
     auto *block = printer::freeBlock();
     if (!block) break;  // the upload ended
-    while (block->size < blockSize && left) {
-      const int size =
-          httpd_req_recv(request, reinterpret_cast<char *>(block->data()) + block->size, std::min(blockSize - block->size, left));
-      if (size == HTTPD_SOCK_ERR_TIMEOUT && block->size) break;  // a slow client: pass on what there is
-      if (size <= 0) {
+    while (more && block->size < blockSize) {
+      const int got = read(reinterpret_cast<char *>(block->data()) + block->size, blockSize - block->size);
+      if (got == HTTPD_SOCK_ERR_TIMEOUT && block->size) break;  // a slow client: pass on what there is
+      if (got < 0) {
         printer::add(block);
         printer::cancelUpload("The connection was lost");
         return printer::uploadResult();
       }
-      block->size += size;
-      left -= size;
+      block->size += got;
+      more = got > 0;
     }
     printer::add(block);
   }
   printer::finishUpload();
   return printer::uploadResult();
+}
+
+static std::string receiveUpload(httpd_req_t *request) {
+  auto body = [request, left = request->content_len](char *to, size_t size) mutable {
+    if (!left) return 0;
+    const int got = httpd_req_recv(request, to, std::min(size, left));
+    if (got > 0) left -= got;
+    return got ? got : HTTPD_SOCK_ERR_FAIL;  // the client closed the connection too early
+  };
+  const std::string type = header(request, "Content-Type");
+  const size_t boundary = type.find("boundary=");
+  if (boundary == type.npos)
+    return pass(queryValue(request, "name"), request->content_len, queryValue(request, "print") == "1", body);
+
+  std::string mark = type.substr(boundary + 9);
+  mark = mark.substr(0, mark.find(';'));
+  if (mark.size() > 1 && mark.front() == '"') mark = mark.substr(1, mark.size() - 2);
+  const auto form = std::make_unique<marlink::Multipart<decltype(body)>>(body, mark);
+  if (!form->findFile()) return "There is no file in the request";
+  return pass(form->filename, request->content_len, form->print, [&form](char *to, size_t size) { return form->read(to, size); });
 }
 
 static void uploadTask(void *argument) {
@@ -185,7 +207,8 @@ static void uploadTask(void *argument) {
   if (!error.empty()) {
     httpd_resp_set_status(request, "409 Conflict");
     httpd_resp_set_hdr(request, "Connection", "close");
-  }
+  } else
+    httpd_resp_set_status(request, "201 Created");  // what OctoPrint answers
   httpd_resp_set_type(request, "application/json");
   httpd_resp_send(request, json.str().data(), json.str().size());
   // After an error the rest of the file may still be on its way: it must not be read as the next request.
@@ -208,6 +231,13 @@ static esp_err_t upload(httpd_req_t *request) {
   return refuse(request, "Out of memory");
 }
 
+// The part of OctoPrint's API that slicers use to send files: this, and an upload to /api/files/local. They check that
+// the text starts with "OctoPrint".
+static esp_err_t octoprintVersion(httpd_req_t *request) {
+  httpd_resp_set_type(request, "application/json");
+  return httpd_resp_sendstr(request, R"({"api":"0.1","server":"1.10.0","text":"OctoPrint API of Marlink"})");
+}
+
 static void route(const char *path, httpd_method_t method, esp_err_t (*handler)(httpd_req_t *), bool webSocket = false) {
   httpd_uri_t uri = {};
   uri.uri = path;
@@ -217,10 +247,41 @@ static void route(const char *path, httpd_method_t method, esp_err_t (*handler)(
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri));
 }
 
+// curl, and slicers that use it, send the headers of a big upload and wait up to a second for "100 Continue". The
+// server calls a handler only once the body arrives, so this answers earlier, where the headers are read.
+struct Headers {
+  std::string end;  // the last bytes, since what I look for may come in two pieces
+  bool expects = false;
+};
+static Headers headersOf[LWIP_SOCKET_OFFSET + CONFIG_LWIP_MAX_SOCKETS];
+constexpr size_t PARSER_READS = 128;  // the server reads headers in pieces of this size. File data comes in bigger ones
+
+static int receive(httpd_handle_t, int socket, char *to, size_t size, int flags) {
+  const int got = recv(socket, to, size, flags);
+  if (got < 0) return errno == EAGAIN || errno == EINTR ? HTTPD_SOCK_ERR_TIMEOUT : HTTPD_SOCK_ERR_FAIL;
+  if (size > PARSER_READS) return got;
+  constexpr std::string_view EXPECTATION = "100-continue", END = "\r\n\r\n", ANSWER = "HTTP/1.1 100 Continue\r\n\r\n";
+  auto &headers = headersOf[socket];
+  headers.end.append(to, got);
+  if (headers.end.find(EXPECTATION) != std::string::npos) headers.expects = true;
+  headers.end.erase(0, headers.end.size() - std::min(headers.end.size(), EXPECTATION.size()));
+  if (std::string_view(headers.end).substr(headers.end.size() - std::min(headers.end.size(), END.size())) == END) {
+    if (headers.expects) send(socket, ANSWER.data(), ANSWER.size(), 0);
+    headers = {};
+  }
+  return got;
+}
+
+static esp_err_t onOpen(httpd_handle_t server, int socket) {
+  headersOf[socket] = {};
+  return httpd_sess_set_recv_override(server, socket, receive);
+}
+
 void start() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.max_open_sockets = MAX_CLIENTS;
   config.lru_purge_enable = true;
+  config.open_fn = onOpen;
   config.stack_size = 6144;
   config.send_wait_timeout = 2;  // a client that went away must not hold up the others for long
   ESP_ERROR_CHECK(httpd_start(&server, &config));
@@ -229,6 +290,8 @@ void start() {
   route("/device", HTTP_GET, device);
   route("/update", HTTP_POST, update);
   route("/upload", HTTP_POST, upload);
+  route("/api/version", HTTP_GET, octoprintVersion);
+  route("/api/files/local", HTTP_POST, upload);
 }
 
 // Messages on their way to the clients. The server's own queue is short, so one job there sends all of them.

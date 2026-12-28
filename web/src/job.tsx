@@ -3,6 +3,13 @@ import type { State } from "../../protocol/protocol.ts";
 import { Confirm } from "./confirm.tsx";
 import { send } from "./connection.ts";
 
+const NAMES = {
+  none: "",
+  printing: "Printing",
+  paused: "Paused",
+  uploading: "Uploading to the SD card",
+} satisfies Record<State["job"]["status"], string>;
+
 export function Job(props: { job: State["job"] }): JSX.Element {
   const percent = () => (props.job.total ? (100 * props.job.done) / props.job.total : 0);
   return (
@@ -14,12 +21,12 @@ export function Job(props: { job: State["job"] }): JSX.Element {
         </div>
         <progress max="100" value={percent()} />
         <div class="row">
-          <span class="muted">{props.job.status === "paused" ? "Paused" : "Printing"}</span>
+          <span class="muted">{NAMES[props.job.status]}</span>
           <span>
-            <Show
-              when={props.job.status === "paused"}
-              fallback={<button onClick={() => send("pause")}>Pause</button>}
-            >
+            <Show when={props.job.status === "printing"}>
+              <button onClick={() => send("pause")}>Pause</button>
+            </Show>
+            <Show when={props.job.status === "paused"}>
               <button class="primary" onClick={() => send("resume")}>
                 Resume
               </button>

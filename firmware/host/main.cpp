@@ -2,11 +2,14 @@
 // then the data with newlines as \n and backslashes as double backslashes:
 //   in:  S serial data, C client message, N client connected, T the clock in ms
 //        U start an upload (name, size, 1 to print it), D a block of it in hex, E its end, X cancel it
+//        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //   out: S serial data, B broadcast, R next baud rate, W wifi settings
 //        P a packet in hex, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
+//        M the file found: name, print, size of the last read, contents in hex
 #include <iostream>
 
 #include "../core/marlink.hpp"
+#include "../core/multipart.hpp"
 
 static std::string escape(std::string_view text) {
   std::string out;
@@ -42,6 +45,33 @@ static marlink::Block *toBlock(const std::string &hex) {
   return block;
 }
 
+static std::string fromHex(const std::string &hex) {
+  std::string out;
+  for (size_t i = 0; i + 1 < hex.size(); i += 2) out += char(std::stoi(hex.substr(i, 2), nullptr, 16));
+  return out;
+}
+
+static std::string parseMultipart(const std::string &data) {
+  const size_t boundary = data.find('\n'), piece = data.find('\n', boundary + 1);
+  const size_t pieceSize = std::stoul(data.substr(boundary + 1));
+  const std::string body = fromHex(data.substr(piece + 1));
+  size_t at = 0;
+  const auto source = [&](char *to, size_t size) {
+    const size_t count = std::min({size, pieceSize, body.size() - at});
+    memcpy(to, body.data() + at, count);
+    at += count;
+    return int(count);
+  };
+  marlink::Multipart form(source, data.substr(0, boundary));
+  if (!form.findFile()) return "no file";
+  std::string contents;
+  char chunk[1000];
+  int size;
+  while ((size = form.read(chunk, sizeof chunk)) > 0) contents.append(chunk, size);
+  return form.filename + "\n" + (form.print ? "1" : "0") + "\n" + std::to_string(size) + "\n" +
+         toHex(reinterpret_cast<const uint8_t *>(contents.data()), contents.size());
+}
+
 struct Host : marlink::Platform {
   static void frame(char type, std::string_view data) { std::cout << type << escape(data) << '\n' << std::flush; }
   void serialWrite(std::string_view data) override { frame('S', data); }
@@ -75,6 +105,7 @@ int main(int argc, char **argv) {
         core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data.substr(size + 1) == "1");
         break;
       }
+      case 'M': Host::frame('M', parseMultipart(data)); break;
       case 'D': core.upload().add(toBlock(data)); break;
       case 'E': core.upload().finish(); break;
       case 'X': core.upload().cancel(data); break;

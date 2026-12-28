@@ -6,9 +6,26 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 - Finds the printer and its baud rate by itself.
 - Dashboard: temperatures, print progress, files on the SD card, print / pause / resume / cancel, terminal.
+- Uploads from the dashboard and from slicers, with Marlin's binary file transfer: over SPI on boards that have it (3.66 MB in 2.0 s on my printer), else over serial.
 - First start: Marlink opens its own WiFi network, where you enter the name and password of yours.
 
-Next: fast uploads to the printer's SD card, printing directly from Orca Slicer, Home Assistant, updates over WiFi.
+- Updates over WiFi. A new firmware that crashes or cannot be reached is replaced by the previous one by itself.
+
+Next: uploads to a Marlin without `BINARY_FILE_TRANSFER`, Home Assistant.
+
+## Print from Orca Slicer
+
+In the printer's connection settings, choose the host type **OctoPrint** and `marlink.local` as the host. Leave the API key empty.
+
+Marlin needs `BINARY_FILE_TRANSFER` in `Configuration_adv.h`. With `LONG_FILENAME_WRITE_SUPPORT`, files keep their long names.
+
+## Update
+
+```sh
+curl --data-binary @firmware/.pio/build/esp32/firmware.bin http://marlink.local/update
+```
+
+Marlink can also be installed over WiFi from ESP3D's own update page, and then keeps ESP3D's WiFi network.
 
 ## Choose your board
 
