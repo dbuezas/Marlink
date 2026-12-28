@@ -169,6 +169,8 @@ void Marlink::onLine(std::string_view line) {
     publishFiles();
   } else if (listing_)
     parseFile(line);
+  else if (startsWith(line, "FR:"))
+    speed_ = toCount(line.substr(3));
   else if (contains(line, "FIRMWARE_NAME:"))
     parseIdentity(line);
   else if (startsWith(line, "Cap:BINARY_FILE_TRANSFER:"))
@@ -242,6 +244,7 @@ void Marlink::onAcknowledged(const std::string &gcode) {
     cancelledAt_ = now_;
     state_.job = {};  // Marlin may home now, and answers M27 only after that
   }
+  if (startsWith(gcode, "M220 ")) speedAskedAt_ = now_ - REFRESH_MS;
   if (gcode == "M24" || gcode == "M25" || gcode == "M524") jobAt_ = now_ - REFRESH_MS;
 }
 
@@ -307,6 +310,7 @@ void Marlink::forgetPrinter() {
   queue_.clear();  // an old "print" must not start when the printer comes back
   binaryTransfer_ = longNames_ = false;
   printingMs_ = 0;
+  speed_ = 0;
   promptButtons_ = 0;
   continueButton_ = -1;
   jobKnown_ = false;
@@ -407,7 +411,10 @@ void Marlink::poll() {
     send("M105", true);
   else if (!jobKnown_ || now_ - jobAt_ >= REFRESH_MS)
     send("M27", true);
-  else if (state_.job.status != State::Job::Status::none && !fileAsked_) {
+  else if (state_.job.status != State::Job::Status::none && now_ - speedAskedAt_ >= REFRESH_MS) {
+    speedAskedAt_ = now_;
+    send("M220", true);
+  } else if (state_.job.status != State::Job::Status::none && !fileAsked_) {
     fileAsked_ = true;
     send("M27 C", true);
   } else if (filesWanted_ && state_.job.status == State::Job::Status::none) {
@@ -533,6 +540,7 @@ State Marlink::shown() const {
         if (std::string_view(file.path) == openedFile_) job.file = file.name;
     }
     job.elapsed = printingMs_ / 1000;
+    job.speed = speed_;
     // Too early, most of the time so far was heating, which says nothing about the rest.
     if (job.elapsed >= 60 && job.done > job.total / 50) job.left = uint64_t(job.elapsed) * (job.total - job.done) / job.done;
   }

@@ -137,6 +137,7 @@ class Marlink : private Upload::Port {
   int continueButton_ = -1;
   uint32_t pausedAt_ = 0;
   bool fileAsked_ = false;
+  uint32_t speed_ = 0, speedAskedAt_ = 0;  // percent, from M220
   std::string openedFile_;  // the last one Marlin opened, as it calls it
   // The print's time is counted here. Marlin is asked only about a print that was running before I came: its answer to
   // M31 also covers the message on the printer's screen.

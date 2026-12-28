@@ -186,6 +186,18 @@ test("uploads a file, byte for byte", async () => {
   expect(job(t.seen)).toBe("none");
 });
 
+test("shows and changes the print speed", async () => {
+  const { core, seen, printer, until } = setUp();
+  await until(() => seen.files);
+  expect(seen.state?.job.speed).toBe(0);
+  core.client("print CUBE.GCO");
+  await until(() => seen.state?.job.speed === 100, 5);
+  core.client("gcode M220 S150");
+  await until(() => seen.state?.job.speed === 150, 1);
+  printer.marlin.speed = 80; // somebody turned the knob
+  await until(() => seen.state?.job.speed === 80, 5);
+});
+
 test("remembers the baud rate", async () => {
   const first = setUp({ printerBaud: 1000000 });
   await first.until(() => first.seen.state?.connected);

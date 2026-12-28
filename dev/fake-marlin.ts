@@ -19,6 +19,8 @@ export class FakeMarlin {
    */
   parks: "" | "silently" | "asking" = "";
   binaryTransfer = true;
+  /** Print speed in percent. */
+  speed = 100;
   /** The most data in one packet of the binary transfer. */
   packetSize = 4096;
   /** Marlin then acts on M524 at once, and never answers it. */
@@ -211,7 +213,10 @@ export class FakeMarlin {
     else if (code === "M105") ok = `ok ${this.#temperatures()}`;
     else if (code === "M104") this.hotend.target = target;
     else if (code === "M140") this.bed.target = target;
-    else if (code === "M115")
+    else if (code === "M220") {
+      if (argument) this.speed = target;
+      else out.push(`FR:${this.speed}%`);
+    } else if (code === "M115")
       out.push(
         "FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:00:00) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Fake Printer KINEMATICS:Cartesian EXTRUDER_COUNT:1 UUID:0",
         "Cap:AUTOREPORT_TEMP:1",

@@ -60,6 +60,8 @@ export const stateFields = {
     /** Seconds of printing so far, without pauses, and a guess of the seconds left. 0: not known. */
     elapsed: count,
     left: count,
+    /** Print speed in percent, as set with M220 or at the printer. 0: not known. */
+    speed: count,
   }),
 } as const satisfies Fields;
 

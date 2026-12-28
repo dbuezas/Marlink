@@ -1,4 +1,4 @@
-import { type JSX, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import type { State } from "../../protocol/protocol.ts";
 import { Confirm } from "./confirm.tsx";
 import { send } from "./connection.ts";
@@ -9,6 +9,8 @@ const NAMES = {
   paused: "Paused",
   uploading: "Uploading to the SD card",
 } satisfies Record<State["job"]["status"], string>;
+
+const SPEEDS = [25, 50, 75, 100, 125, 150, 200, 300];
 
 function duration(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));
@@ -30,7 +32,25 @@ export function Job(props: { job: State["job"] }): JSX.Element {
             {NAMES[props.job.status]}
             <Show when={props.job.left > 0}>, {duration(props.job.left)} left</Show>
           </span>
-          <span>
+          <span class="actions">
+            <Show when={props.job.speed > 0}>
+              <select
+                aria-label="Print speed"
+                value={props.job.speed}
+                onChange={({ currentTarget: select }) => {
+                  send("gcode", `M220 S${select.value}`);
+                  select.value = String(props.job.speed); // what the printer says, until it says something else
+                }}
+              >
+                <For each={[...new Set([...SPEEDS, props.job.speed])].toSorted((a, b) => a - b)}>
+                  {(speed) => (
+                    <option value={speed} selected={speed === props.job.speed}>
+                      Speed {speed}%
+                    </option>
+                  )}
+                </For>
+              </select>
+            </Show>
             <Show when={props.job.status === "printing"}>
               <button onClick={() => send("pause")}>Pause</button>
             </Show>
