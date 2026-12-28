@@ -180,7 +180,7 @@ fieldset {
 }
 .pad {
   display: grid;
-  grid-template: ". yp . zp" 48px "xm h xp ." 48px ". ym . zm" 48px / 1fr 1fr 1fr 1fr;
+  grid-template: ". yp . zp" 48px "xm . xp ." 48px ". ym . zm" 48px / 1fr 1fr 1fr 1fr;
   gap: 8px;
 }
 .pad .X {
@@ -200,7 +200,4 @@ fieldset {
 }
 .pad .Z- {
   grid-area: zm;
-}
-.pad .home {
-  grid-area: h;
 }

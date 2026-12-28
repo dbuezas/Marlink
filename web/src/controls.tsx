@@ -26,19 +26,18 @@ export function Controls(props: { disabled: boolean }): JSX.Element {
     <section class="tall">
       <h2>Controls</h2>
       <fieldset disabled={props.disabled}>
-        <div class="steps" role="group" aria-label="Distance in mm">
-          <For each={STEPS}>
-            {(mm) => (
-              <button
-                classList={{ primary: step() === mm }}
-                aria-pressed={step() === mm}
-                onClick={() => setStep(mm)}
-              >
-                {mm} mm
-              </button>
-            )}
-          </For>
-        </div>
+        <label class="row">
+          <span>Distance</span>
+          <select value={step()} onChange={(event) => setStep(Number(event.currentTarget.value))}>
+            <For each={STEPS}>{(mm) => <option value={mm}>{mm} mm</option>}</For>
+          </select>
+        </label>
+        <label class="row">
+          <span>Speed</span>
+          <select value={speed()} onChange={(event) => setSpeed(Number(event.currentTarget.value))}>
+            <For each={SPEEDS}>{(mm) => <option value={mm}>{mm} mm/s</option>}</For>
+          </select>
+        </label>
         <div class="pad">
           <Move axis="Y" sign="">
             Y+
@@ -46,9 +45,6 @@ export function Controls(props: { disabled: boolean }): JSX.Element {
           <Move axis="X" sign="-">
             X−
           </Move>
-          <button class="home" onClick={() => send("gcode", "G28")}>
-            Home all
-          </button>
           <Move axis="X" sign="">
             X+
           </Move>
@@ -63,22 +59,17 @@ export function Controls(props: { disabled: boolean }): JSX.Element {
           </Move>
         </div>
         <div class="steps">
+          <button onClick={() => send("gcode", "G28")}>Home all</button>
           <For each={["X", "Y", "Z"]}>
             {(axis) => <button onClick={() => send("gcode", `G28 ${axis}`)}>Home {axis}</button>}
           </For>
         </div>
-        <label class="row">
-          <span>Speed of these moves</span>
-          <select value={speed()} onChange={(event) => setSpeed(Number(event.currentTarget.value))}>
-            <For each={SPEEDS}>{(mm) => <option value={mm}>{mm} mm/s</option>}</For>
-          </select>
-        </label>
         <div class="steps">
           <Move axis="E" sign="-">
-            Retract
+            Retract {step()} mm
           </Move>
           <Move axis="E" sign="">
-            Extrude
+            Extrude {step()} mm
           </Move>
           <button onClick={() => send("gcode", "M84")}>Motors off</button>
         </div>
