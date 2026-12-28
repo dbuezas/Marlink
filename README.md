@@ -7,7 +7,7 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
   <img alt="The dashboard: temperatures, controls, files and terminal" src="docs/dashboard-light.png">
 </picture>
 
-- **Uploads in a second.** A 3.66 MB Benchy is on the SD card in 1.2 s, or 0.5 s when compressed with [gcode-compress](https://github.com/dbuezas/gcode-compress).
+- **Uploads in a second.** A 3.66 MB Benchy takes 1.2 s to the SD card of my printer, or 0.5 s when compressed with [gcode-compress](https://github.com/dbuezas/gcode-compress). [What yours can do](#how-fast) depends on its connection and its Marlin.
 - **Prints straight from Orca Slicer**, with "Upload and Print".
 - **Home Assistant finds it by itself.** Nothing to install there.
 - **Nothing to set up.** It finds the printer and its baud rate. You only tell it your WiFi.
@@ -16,17 +16,15 @@ Firmware that connects a [Marlin](https://marlinfw.org) 3D printer to WiFi, with
 
 ## How fast
 
-3DBenchy, 3.66 MB of G-code, from the computer to the SD card of my printer (BTT SKR 3, ESP32U module):
+3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
 
-| Connection to the printer         | G-code | Compressed |
-| --------------------------------- | -----: | ---------: |
-| SPI                               |  1.2 s |      0.5 s |
-| Serial, 8 Mbaud                   |  4.7 s |      0.9 s |
-| Serial, 8 Mbaud, any Marlin (M28) |   40 s |          - |
+| Connection to the printer | Marlin                                                                 | G-code | Compressed |
+| ------------------------- | ---------------------------------------------------------------------- | -----: | ---------: |
+| SPI                       | [with my changes](https://github.com/MarlinFirmware/Marlin/pull/29171) |  1.2 s |      0.5 s |
+| Serial, 8 Mbaud           | [with my changes](https://github.com/MarlinFirmware/Marlin/pull/29171) |  4.7 s |      0.9 s |
+| Serial, 8 Mbaud           | any                                                                    |   36 s |          - |
 
-The last row is calculated from a smaller file. At 115200 baud the serial port itself needs more than 5 minutes for this file, so raise the baud rate if you can.
-
-SPI and big packets need a Marlin with [my changes](https://github.com/MarlinFirmware/Marlin/pull/29171), which are not in the official one yet, and SPI also a mainboard with an STM32H7. Marlink uses the fastest way your printer offers, by itself.
+Marlink uses the fastest way your printer offers, by itself. My changes are not in the official Marlin yet, and SPI needs a mainboard with an STM32H7. Over serial, the baud rate is the limit: 115200 baud carries at most 11.5 KB per second.
 
 ### Smaller files with gcode-compress
 
@@ -38,36 +36,47 @@ SPI and big packets need a Marlin with [my changes](https://github.com/MarlinFir
 | G-code delta + heatshrink        |  705 KB | 5.2x smaller |
 | G-code delta + deflate (default) |  594 KB | 6.2x smaller |
 
-Compressing it takes about 0.05 s on a MacBook Air M5. Install it with `pipx install gcode-compress` and set it as post-processing script in OrcaSlicer, PrusaSlicer or Bambu Studio, or use [its OrcaSlicer plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed). Marlin needs `BINARY_FILE_TRANSFER` and the decoders, which are part of the changes above.
+Compressing it takes about 0.05 s on a MacBook Air M5. Install it with `pipx install gcode-compress` and set it as post-processing script in OrcaSlicer, PrusaSlicer or Bambu Studio, or use [its OrcaSlicer plugin](https://github.com/dbuezas/gcode-compress#orcaslicer-plugin-no-install-needed). The printer needs a Marlin with my changes, which unpack it.
 
 ## What you need
 
 A printer with Marlin and an SD card, and one of these boards:
 
-| `BOARD`              | Board                                                                                | Tested |
-| -------------------- | ------------------------------------------------------------------------------------ | ------ |
-| `BOARD_BTT_ESP32U`   | BIGTREETECH ESP32U, for the WiFi socket of their mainboards                          | Yes    |
-| `BOARD_BTT_ESP32E`   | BIGTREETECH ESP32E, the same with the antenna on the module                          | No     |
-| `BOARD_ESP32_DEVKIT` | ESP32 development boards: DevKitC V4, DevKit V1, NodeMCU-32S, Wemos D1 R32 and so on | No     |
+| Board                                                                                | Name of its files      | Tested  |
+| ------------------------------------------------------------------------------------ | ---------------------- | ------- |
+| BIGTREETECH ESP32U, for the WiFi socket of their mainboards                          | `marlink-btt-esp32u`   | Yes     |
+| BIGTREETECH ESP32E, the same with the antenna on the module                          | `marlink-btt-esp32e`   | Not yet |
+| ESP32 development boards: DevKitC V4, DevKit V1, NodeMCU-32S, Wemos D1 R32 and so on | `marlink-esp32-devkit` | Not yet |
 
 Good to have in Marlin's `Configuration_adv.h`, none of it is required:
 
-- `BINARY_FILE_TRANSFER`: much faster uploads.
+- `BINARY_FILE_TRANSFER`: much faster uploads, and files arrive complete. Without it, comments are left out, and the preview image with them.
 - `EMERGENCY_PARSER`: cancel a print while it heats, and resume one with its head parked.
 - `LONG_FILENAME_HOST_SUPPORT` and `LONG_FILENAME_WRITE_SUPPORT`: files keep their long names.
 
 ## Install
 
-1. Download `marlink-<your board>-usb.bin` from the [releases](https://github.com/dbuezas/Marlink/releases).
+1. Download the `-usb.bin` file of your board from the [releases](https://github.com/dbuezas/Marlink/releases).
 2. Connect the board to your computer by USB, **not plugged into the printer**. The BIGTREETECH modules have no USB port: they need a 3.3 V USB to serial adapter on TX, RX and GND, and IO0 connected to GND while they start.
 3. Open Espressif's [web flasher](https://espressif.github.io/esptool-js/) in Chrome, connect, and write the file at address `0x0`.
-4. Put the board into the printer. For a development board, connect GND to GND, its TX to the RX of a free serial port of the mainboard, and its RX to the TX. Power it from the mainboard's 5 V on its 5V (VIN) pin, never from there and USB at the same time. The ESP32's other pins only stand 3.3 V. ESP3D's documentation shows [the pinout of many boards](https://esp3d.io/esp3d/version-3x/hardware/), and the wiring is the same for Marlink.
+4. Put the module into the printer's WiFi socket, or [wire the development board](#wire-a-development-board).
 5. Join the WiFi network **marlink**, open <http://192.168.4.1>, and enter the name and password of your own network.
 6. Open <http://marlink.local>.
 
 The serial port must be enabled in Marlin (`SERIAL_PORT`, `SERIAL_PORT_2` or `SERIAL_PORT_3`), at any usual baud rate.
 
-Coming from ESP3D with the `min_spiffs` partitions? Skip the USB: install `marlink-<your board>-update.bin` from ESP3D's own update page. Marlink keeps your WiFi network.
+Coming from ESP3D with the `min_spiffs` partitions? Skip the USB: install your board's `-update.bin` from ESP3D's own update page. Marlink keeps your WiFi network.
+
+### Wire a development board
+
+| Development board | Mainboard                |
+| ----------------- | ------------------------ |
+| GND               | GND                      |
+| TX                | RX of a free serial port |
+| RX                | TX of the same port      |
+| 5V (VIN)          | 5 V                      |
+
+Never power it from the mainboard and USB at the same time. The pins of the ESP32 only stand 3.3 V, so do not connect them to a 5 V serial port directly. ESP3D's documentation shows [where the pins are on many mainboards](https://esp3d.io/esp3d/version-3x/hardware/).
 
 ## Print from Orca Slicer
 
@@ -82,6 +91,8 @@ Home Assistant finds Marlink by itself, as **OctoPrint**: open Settings > Device
 You get the temperatures and controls for them, the state, progress, start and finish time of the print, and buttons to pause, resume and cancel. Home Assistant asks for them every 30 seconds. The buttons to restart or shut down OctoPrint do nothing.
 
 ## Update
+
+With the `-update.bin` file of your board, over WiFi:
 
 ```sh
 curl --data-binary @marlink-btt-esp32u-update.bin http://marlink.local/update
