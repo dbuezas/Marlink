@@ -14,8 +14,8 @@
 #include "../core/generated/page.hpp"
 #include "../core/generated/protocol.hpp"
 #include "../core/multipart.hpp"
+#include "../core/upload.hpp"
 #include "card.hpp"
-#include "unpack.hpp"
 
 // Another name than that of the ESP32 version: a printer can have both.
 #define CARD_NAME DEVICE_NAME "-sd"
@@ -39,9 +39,9 @@ alignas(4) char buffer[4096];
 // ---- Network ----
 
 // In packets. The library's 4 allow 0.5 MB/s, with the usual 10 ms of WiFi delay, and 20 more than twice that. A window
-// takes RAM only while data waits, but then 1.6 KB per packet. 20 leave some 10 KB free, so only plain uploads get them:
-// unpacking needs the RAM, and an update writes to the flash so slowly that data always waits.
-constexpr uint32_t WINDOW = 8, WINDOW_PLAIN = 20;
+// takes RAM only while data waits, but then 1.6 KB per packet. 20 leave some 10 KB free, so only uploads get them: an update
+// writes to the flash so slowly that data always waits.
+constexpr uint32_t WINDOW = 8, WINDOW_UPLOAD = 20;
 uint32_t window = WINDOW * TCP_MSS;
 void widen(WiFiClient &client, bool wide = true) {
   for (tcp_pcb *pcb = tcp_active_pcbs; pcb; pcb = pcb->next) {
@@ -53,7 +53,8 @@ void widen(WiFiClient &client, bool wide = true) {
     pcb->rcv_wnd = wide ? window - std::min(waiting, window) : TCP_WND;
     if (!wide) return;
     const uint32_t announced = pcb->rcv_ann_right_edge - pcb->rcv_nxt;
-    if (pcb->rcv_wnd >= announced + 2 * TCP_MSS || (!waiting && announced < window / 2)) {
+    // Not for every packet: each announcement takes time on the air, away from the data.
+    if (pcb->rcv_wnd >= announced + window / 3 || (!waiting && announced < window / 2)) {
       pcb->rcv_ann_wnd = pcb->rcv_wnd;
       tcp_ack_now(pcb);
       tcp_output(pcb);
@@ -260,62 +261,35 @@ std::string save(const std::string &wanted, uint32_t size, Read read) {
   char start[marlink::Packing::HEADER];
   const int begun = fill(start, sizeof start);
   if (begun < 0) return "The connection was lost";
-  const auto packing = marlink::Packing::of({start, size_t(begun)});
-  marlink::Unpacker unpacker;
-  if (const auto error = unpacker.start(packing); !error.empty()) return error;
+  // Unpacking costs this slow processor more time than the smaller upload saves.
+  if (marlink::Packing::of({start, size_t(begun)}).compressor) return "This board takes only plain G-code: turn gcode-compress off";
 
   const card::Session session;
   if (!session.error().empty()) return session.error();
   card::Writer writer;
-  constexpr uint32_t USUAL_PACKING = 10;  // G-code gets 4 to 8 times smaller. More than this works too, but slower
-  if (!writer.open(name, packing.compressor ? size * USUAL_PACKING : size)) return writer.error();
+  if (!writer.open(name, size)) return writer.error();
   state.job.status = marlink::State::Job::Status::uploading;
   state.job.file = name;
   state.job.total = size;
   state.job.done = 0;
 
   // Whole sectors at even addresses: anything else goes to the card byte by byte.
-  size_t have = 0;
-  const auto flush = [&] { return writer.write(reinterpret_cast<uint8_t *>(buffer), std::exchange(have, 0)); };
-  const auto put = [&](const uint8_t *data, size_t count) {
-    while (count) {
-      const size_t part = std::min(count, sizeof buffer - have);
-      memcpy(buffer + have, data, part);
-      have += part, data += part, count -= part;
-      if (have == sizeof buffer && !flush()) return false;
-    }
-    return true;
-  };
-  auto show = [shownAt = uint32_t(0)](size_t received) mutable {
-    state.job.done += received;
-    if (millis() - shownAt < 250) return;
-    shownAt = millis();
-    broadcast(stateMessage());
-  };
-  if (packing.compressor) {
-    char packed[512];
-    for (;;) {
-      const int got = read(packed, sizeof packed);
-      if (got < 0) return "The connection was lost";
-      if (!got) break;
-      if (!unpacker.add(reinterpret_cast<uint8_t *>(packed), got, put))
-        return writer.error().empty() ? "The compressed file is damaged" : writer.error();
-      show(got);
-    }
-    if (!unpacker.complete()) return "The compressed file is not complete";
-  } else {
-    window = WINDOW_PLAIN * TCP_MSS;
-    put(reinterpret_cast<uint8_t *>(start), begun);
-    for (;;) {
-      const int got = fill(buffer + have, sizeof buffer - have);
-      if (got < 0) return "The connection was lost";
-      if (!got) break;
-      have += got;
-      if (!flush()) return writer.error();
-      show(got);
+  window = WINDOW_UPLOAD * TCP_MSS;
+  memcpy(buffer, start, begun);
+  uint32_t shownAt = 0;
+  for (size_t have = begun;; have = 0) {
+    const int got = fill(buffer + have, sizeof buffer - have);
+    if (got < 0) return "The connection was lost";
+    have += got;
+    if (!have) break;
+    if (!writer.write(reinterpret_cast<uint8_t *>(buffer), have)) return writer.error();
+    state.job.done += have;
+    if (millis() - shownAt > 250) {
+      shownAt = millis();
+      broadcast(stateMessage());
     }
   }
-  return flush() && writer.finish() ? "" : writer.error();
+  return writer.finish() ? "" : writer.error();
 }
 
 void upload(Request &request) {

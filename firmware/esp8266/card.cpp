@@ -27,6 +27,31 @@ IRAM_ATTR void onSelect() {
   printerSeen = true;
 }
 
+// The library sends a sector in 1.6 times the time it takes on the wire. This is the same with nothing in between, straight
+// to the SPI controller: it takes up to 64 bytes at once.
+void transfer(uint32_t bits) {
+  SPI1U1 = (SPI1U1 & ~((SPIMMOSI << SPILMOSI) | (SPIMMISO << SPILMISO))) | (bits - 1) << SPILMOSI | (bits - 1) << SPILMISO;
+  SPI1CMD |= SPIBUSY;
+}
+uint32_t exchange(uint32_t data, uint32_t bits) {
+  SPI1W0 = data;
+  transfer(bits);
+  while (SPI1CMD & SPIBUSY) {}
+  return SPI1W0 & ((1u << bits) - 1);
+}
+bool send(const uint8_t *data) {
+  constexpr uint32_t START = 0xFC, ACCEPTED = 0x05;
+  exchange(START, 8);
+  const uint32_t *from = reinterpret_cast<const uint32_t *>(data);
+  for (size_t sent = 0; sent < SECTOR; sent += 64) {
+    volatile uint32_t *to = &SPI1W0;
+    for (int i = 0; i < 16; i++) *to++ = *from++;
+    transfer(512);
+    while (SPI1CMD & SPIBUSY) {}
+  }
+  return (exchange(0xFFFFFF, 24) >> 16 & 0x1F) == ACCEPTED;  // two bytes of checksum, which nobody checks, and the answer
+}
+
 void letGo() {
   SPI.end();
   for (const int pin : {CS, 12, 13, 14}) pinMode(pin, INPUT);
@@ -131,9 +156,11 @@ bool Writer::sector(const uint8_t *data) {
   if (streaming_) {
     // The network only works while this waits, and a card is busy for up to 35 ms at times.
     const uint32_t since = millis();
-    do yield();
-    while (sd.card()->isBusy() && millis() - since < BUSY_MS);
-    return sd.card()->writeData(data) || broken("write");
+    while (exchange(0xFF, 8) != 0xFF) {
+      if (millis() - since > BUSY_MS) return broken("busy");
+      yield();
+    }
+    return send(data) || broken("write");
   }
   return file.write(data, SECTOR) == SECTOR || fail("The SD card is full");
 }
