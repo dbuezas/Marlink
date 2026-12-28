@@ -80,7 +80,7 @@ You get the temperatures and controls for them, the state, progress, start and f
 | + delta and deflate \*                                   |     0.85 s |      75x faster |
 | + SPI instead of serial \*                               | **0.48 s** | **130x faster** |
 
-\* With my changes to Marlin, which are not merged yet: [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171) and [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167). Pull requests for deflate and SPI come after them. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3, and so far my code for it is only for the STM32H7.
+\* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
 Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
 
@@ -94,20 +94,20 @@ None of it is required. In `Configuration_adv.h`:
 | `EMERGENCY_PARSER`                                          | Cancel a print while it heats, and resume one with its head parked                                            |
 | `LONG_FILENAME_HOST_SUPPORT`, `LONG_FILENAME_WRITE_SUPPORT` | Files keep their long names                                                                                   |
 
-With [my changes to Marlin](#how-fast), also these. The values are the ones of my STM32H7 board, with less RAM they have to be smaller:
+With [my changes to Marlin](#pending), also these. The values are the ones of my printer, a board with less RAM needs smaller ones:
 
-| Option                                          | What it is good for                                                                                     |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI, the fastest way. Needs the pins connected, as on the BTT SKR 3, and so far an STM32H7 |
-| `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3                             |
-| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                                             |
-| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                                                      |
-| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                                                                  |
-| `BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15`        | Takes deflate from gcode-compress. Needs 44 KB of RAM                                                   |
-| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | The alternative to deflate for boards with less RAM                                                     |
-| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates. The second one only for an STM32H7                                    |
+| Option                                          | What it is good for                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------------------- |
+| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI, the fastest way. Needs the pins connected, as on the BTT SKR 3 |
+| `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3      |
+| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                      |
+| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                               |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                                           |
+| `BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15`        | Takes deflate from gcode-compress. Needs 44 KB of RAM                            |
+| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | The alternative to deflate for boards with less RAM                              |
+| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                 |
 
-And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the official Marlin, up to 8000000 with my changes and an STM32H7.
+And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the official Marlin, up to 8000000 with my changes.
 
 ## Update
 
@@ -140,6 +140,13 @@ bun run build:esp32  # the ESP32 firmware. With "-t upload" it also flashes it o
 | `dev/`            | The development server and the pretend printer                   |
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
+
+## Pending
+
+- **ESP8266**, the same firmware for the small and cheap modules.
+- **WiFi SD cards** such as the FYSETC SD-WIFI, which go into the printer's SD slot.
+- **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. Pull requests for deflate and SPI come after them.
+- **More mainboards.** SPI and the highest baud rates work on the STM32H7 for now. Other chips can do it too, that part is not written yet.
 
 ## License
 
