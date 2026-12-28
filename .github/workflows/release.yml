@@ -19,8 +19,8 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           test "$(jq -r .version package.json)" = "$version"
-          awk -v v="$version" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md
+          awk -v v="$version" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -35,6 +35,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run release
-      - run: gh release create "$GITHUB_REF_NAME" release/* --title "Marlink ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+      - run: gh release create "$GITHUB_REF_NAME" release/* --title "Marlink ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}
