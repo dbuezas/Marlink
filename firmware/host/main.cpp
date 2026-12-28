@@ -5,10 +5,11 @@
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //        H a request of OctoPrint's API: method, path, body
 //   out: S serial data, B broadcast, R next baud rate, W wifi settings
-//        P a packet in hex, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
+//        P a packet in hex, Q the same by SPI, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
 //        H the response: status, body
 //        M the file found: name, print, size of the last read, contents in hex
 #include <iostream>
+#include <utility>
 
 #include "../core/marlink.hpp"
 #include "../core/multipart.hpp"
@@ -78,13 +79,20 @@ static std::string parseMultipart(const std::string &data) {
 struct Host : marlink::Platform {
   static void frame(char type, std::string_view data) { std::cout << type << escape(data) << '\n' << std::flush; }
   void serialWrite(std::string_view data) override { frame('S', data); }
-  void sendPacket(const uint8_t *packet, size_t size) override { frame('P', toHex(packet, size)); }
+  void sendPacket(const uint8_t *packet, size_t size) override {
+    frame(spi ? 'Q' : 'P', toHex(packet, size));
+  }
+  bool spi = false;  // every upload starts with it
+  bool leaveSpi() override { return std::exchange(spi, false); }
   void release(marlink::Block *block) override {
     delete block;
     frame('F', "");
   }
   void uploadReady(size_t blockSize) override { frame('Y', std::to_string(blockSize)); }
-  void uploadEnded(std::string_view error) override { frame('O', error); }
+  void uploadEnded(std::string_view error) override {
+    spi = false;
+    frame('O', error);
+  }
   std::string deviceId() override { return "host"; }
   void nextBaudRate() override { frame('R', ""); }
   void broadcast(const std::string &json) override { frame('B', json); }
@@ -105,6 +113,7 @@ int main(int argc, char **argv) {
       case 'C': core.onClientMessage(data); break;
       case 'N': core.onClientConnected(); break;
       case 'U': {
+        host.spi = true;
         const size_t name = data.find('\n'), size = data.find('\n', name + 1);
         core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data[size + 1] == '1',
                          marlink::Packing::of(fromHex(data.substr(size + 3))));

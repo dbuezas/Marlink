@@ -328,6 +328,12 @@ void Marlink::sendNext() {
   platform_.serialWrite(line.text + "\n");
 }
 
+bool Marlink::leaveSpi() {
+  if (!platform_.leaveSpi()) return false;
+  log('!', "No answer over SPI, uploading over serial");
+  return true;
+}
+
 void Marlink::poll() {
   if (askedBinary_) {
     if (now_ - askedBinaryAt_ < BINARY_ANSWER_MS) return;

@@ -193,6 +193,15 @@ test("finds a printer that was left in binary mode", async () => {
   expect(seen.baudChanges).toBe(0);
 });
 
+test("uploads over serial when SPI does not work", async () => {
+  const t = setUp();
+  t.printer.spiWorks = false;
+  const data = gcode(20_000);
+  expect(await upload(t, "spi.gcode", data)).toBe("");
+  expect(t.printer.marlin.contents.get("spi.gcode")).toEqual(data);
+  expect(t.printer.spiPackets).toBe(1); // one try, then no more
+});
+
 test("uploads to a Marlin with small packets", async () => {
   const t = setUp();
   t.printer.marlin.packetSize = 96;

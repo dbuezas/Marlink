@@ -18,6 +18,8 @@ export function setUp({ on = true, setup = false } = {}) {
   };
   const printer = {
     on,
+    spiPackets: 0,
+    spiWorks: true,
     marlin: new FakeMarlin((text) => c.serial(text)),
   };
   const c = startCore(
@@ -32,7 +34,10 @@ export function setUp({ on = true, setup = false } = {}) {
         else if ("files" in message) seen.files = message.files;
         else seen.log.push(message.log);
       },
-      packet: (data) => printer.on && printer.marlin.packet(data),
+      packet: (data, spi) => {
+        if (spi) printer.spiPackets++;
+        if (printer.on && (!spi || printer.spiWorks)) printer.marlin.packet(data);
+      },
       nextBaudRate: () => seen.baudChanges++,
       wifi: (...settings) => (seen.wifi = settings),
     },

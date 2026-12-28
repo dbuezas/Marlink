@@ -6,7 +6,7 @@ export interface CoreEvents {
   serial(data: string): void;
   broadcast(json: string): void;
   nextBaudRate?(): void;
-  packet?(data: Uint8Array): void;
+  packet?(data: Uint8Array, spi: boolean): void;
   multipart?(result: string): void;
   wifi?(name: string, password: string): void;
 }
@@ -37,7 +37,8 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
         const data = unescape(line.slice(1));
         if (line[0] === "S") events.serial(data);
         else if (line[0] === "B") events.broadcast(data);
-        else if (line[0] === "P") events.packet?.(Uint8Array.fromHex(data));
+        else if (line[0] === "P" || line[0] === "Q")
+          events.packet?.(Uint8Array.fromHex(data), line[0] === "Q");
         else if (line[0] === "H") {
           const end = data.indexOf("\n");
           responses.shift()?.({ status: Number(data.slice(0, end)), body: data.slice(end + 1) });

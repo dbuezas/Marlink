@@ -305,6 +305,7 @@ void BinaryUpload::tick(uint32_t now) {
       return;
     default:
       if (waited < ANSWER_MS) return;
+      if (phase_ == Phase::sync && port_.leaveSpi()) tries_ = 0;
       // Once acknowledged, the same packet again would only confuse Marlin.
       if (acked_ || tries_ >= (cleaningUp() || phase_ == Phase::sync ? CLEANUP_TRIES : MAX_TRIES))
         fail("The printer does not answer. Is it busy with a long command?");

@@ -55,6 +55,7 @@ class Marlink : private Upload::Port {
   // Upload::Port
   void serialWrite(std::string_view data) override { platform_.serialWrite(data); }
   void sendPacket(const uint8_t *packet, size_t size) override { platform_.sendPacket(packet, size); }
+  bool leaveSpi() override;
   void release(Block *block) override { platform_.release(block); }
   void uploadReady(size_t blockSize) override { platform_.uploadReady(blockSize); }
   void uploadEnded(std::string_view error) override;

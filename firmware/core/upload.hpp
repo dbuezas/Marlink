@@ -40,6 +40,8 @@ class Upload {
     virtual void serialWrite(std::string_view data) = 0;
     // A packet for Marlin, by the fastest way there is. It must stay unchanged until it is on the wire.
     virtual void sendPacket(const uint8_t *packet, size_t size) = 0;
+    // Marlin does not answer the first packet: send this upload over serial. False when it already goes that way.
+    virtual bool leaveSpi() = 0;
     // The upload does not need this block any more.
     virtual void release(Block *block) = 0;
     // Marlin is ready for file data, in blocks of up to this size.

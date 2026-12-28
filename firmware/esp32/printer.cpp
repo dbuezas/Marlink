@@ -4,6 +4,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <utility>
 
 #include "../core/marlink.hpp"
 #include "driver/gpio.h"
@@ -135,6 +136,7 @@ struct Board : marlink::Platform {
     } else
       write(reinterpret_cast<const char *>(packet), size);
   }
+  bool leaveSpi() override { return std::exchange(useSpi, false); }
   void release(Block *block) override {
     spi.waitFor(block->packet);
     block->size = 0;
