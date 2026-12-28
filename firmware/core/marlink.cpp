@@ -84,6 +84,7 @@ void Marlink::onSerial(std::string_view data) {
 }
 
 void Marlink::onLine(std::string_view line) {
+  if (upload_.active()) return upload_.onLine(line);
   if (line == "start") {  // Marlin restarted
     forgetPrinter();
     log('<', line);
@@ -112,6 +113,10 @@ void Marlink::onLine(std::string_view line) {
     parseFile(line);
   else if (contains(line, "FIRMWARE_NAME:"))
     parseIdentity(line);
+  else if (startsWith(line, "Cap:BINARY_FILE_TRANSFER:"))
+    binaryTransfer_ = line.back() == '1';
+  else if (startsWith(line, "Cap:LFN_WRITE:"))
+    longNames_ = line.back() == '1';
   else if (contains(line, "SD printing byte ")) {
     const auto position = between(line, "SD printing byte ", "/");
     state_.job.done = toCount(position);
@@ -222,11 +227,17 @@ void Marlink::forgetPrinter() {
   state_.version = VERSION;
   state_.setup = setup;
   queue_.clear();  // an old "print" must not start when the printer comes back
+  binaryTransfer_ = longNames_ = false;
   inFlight_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
 }
 
 void Marlink::send(std::string_view gcode, bool quiet) {
   if (isEmergency(gcode)) {
+    if (uploading()) {  // Marlin does not see G-code during a transfer: end it first
+      upload_.cancel("Stopped by " + std::string(gcode));
+      queue_.push_front({std::string(gcode), false});
+      return;
+    }
     log('>', gcode);
     platform_.serialWrite(std::string(gcode) + "\n");
     return;
@@ -240,7 +251,7 @@ void Marlink::send(std::string_view gcode, bool quiet) {
 }
 
 void Marlink::sendNext() {
-  if (inFlight_ || queue_.empty()) return;
+  if (inFlight_ || uploading() || queue_.empty()) return;
   inFlight_ = true;
   aliveAt_ = now_;
   const Line &line = queue_.front();
@@ -255,6 +266,12 @@ void Marlink::poll() {
     const bool wasConnected = state_.connected;
     forgetPrinter();
     if (!wasConnected) platform_.nextBaudRate();
+    return;
+  }
+  if (uploading()) {
+    if (!upload_.active()) upload_.start(uploadName_, now_);
+    upload_.tick(now_);
+    if (uploading()) state_.job.done = upload_.acknowledged();
     return;
   }
   if (!identified_) {
@@ -275,6 +292,37 @@ void Marlink::poll() {
   }
 }
 
+void Marlink::startUpload(std::string_view name, uint32_t size, bool print) {
+  if (!identified_) return platform_.uploadEnded("The printer is not connected");
+  if (state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
+  if (!binaryTransfer_) return platform_.uploadEnded("Marlin needs BINARY_FILE_TRANSFER for uploads");
+  uploadName_ = cardName(name, longNames_);
+  printUpload_ = print;
+  state_.job = {};
+  state_.job.status = State::Job::Status::uploading;
+  state_.job.file = uploadName_;
+  state_.job.total = size;
+}
+
+void Marlink::uploadEnded(std::string_view error) {
+  state_.job = {};
+  jobAt_ = heatersAt_ = now_ - REFRESH_MS;
+  if (error.empty()) {
+    filesWanted_ = true;
+    log('<', "Uploaded " + uploadName_);
+    if (printUpload_) print(uploadName_);
+  } else
+    log('!', "Upload failed: " + std::string(error));
+  platform_.uploadEnded(error);
+  sendNext();
+}
+
+void Marlink::print(std::string_view path) {
+  if (state_.job.status != State::Job::Status::none || path.empty() || contains(path, "\n")) return;
+  send("M23 " + std::string(path));
+  send("M24");
+}
+
 void Marlink::onClientMessage(std::string_view message) {
   const size_t space = message.find(' ');
   const auto argument = space == message.npos ? std::string_view{} : message.substr(space + 1);
@@ -283,9 +331,7 @@ void Marlink::onClientMessage(std::string_view message) {
       eachLine(argument, [this](std::string_view line) { send(line); });
       break;
     case Command::print:
-      if (state_.job.status != State::Job::Status::none || argument.empty() || contains(argument, "\n")) break;
-      send("M23 " + std::string(argument));
-      send("M24");
+      print(argument);
       break;
     case Command::pause:
       send("M25");
@@ -294,7 +340,10 @@ void Marlink::onClientMessage(std::string_view message) {
       send("M24");
       break;
     case Command::cancel:
-      send("M524");
+      if (uploading())
+        upload_.cancel("Cancelled");
+      else
+        send("M524");
       break;
     case Command::files:
       filesWanted_ = true;

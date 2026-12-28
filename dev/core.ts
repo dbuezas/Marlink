@@ -6,6 +6,7 @@ export interface CoreEvents {
   serial(data: string): void;
   broadcast(json: string): void;
   nextBaudRate?(): void;
+  packet?(data: Uint8Array): void;
   wifi?(name: string, password: string): void;
 }
 
@@ -14,6 +15,11 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
     [`${import.meta.dir}/../dist/marlink-host`, ...(setup ? ["--setup"] : [])],
     { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
   );
+  // The upload that runs, if any: same steps as the web server's in firmware/esp32/web.cpp.
+  let ready = Promise.withResolvers<number>();
+  let ended = Promise.withResolvers<string>();
+  const flow = { blocks: 0, over: false };
+  let released = Promise.withResolvers<void>();
   const frame = (type: string, data = "") => {
     child.stdin.write(`${type}${escape(data)}\n`);
     child.stdin.flush();
@@ -29,7 +35,17 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
         const data = unescape(line.slice(1));
         if (line[0] === "S") events.serial(data);
         else if (line[0] === "B") events.broadcast(data);
-        else if (line[0] === "R") events.nextBaudRate?.();
+        else if (line[0] === "P") events.packet?.(Uint8Array.fromHex(data));
+        else if (line[0] === "Y") ready.resolve(Number(data));
+        else if (line[0] === "O") {
+          ended.resolve(data);
+          ready.resolve(0);
+          released.resolve();
+        } else if (line[0] === "F") {
+          flow.blocks--;
+          released.resolve();
+          released = Promise.withResolvers();
+        } else if (line[0] === "R") events.nextBaudRate?.();
         else if (line[0] === "W") {
           const [name = "", password = ""] = data.split("\n");
           events.wifi?.(name, password);
@@ -38,7 +54,26 @@ export function startCore(events: CoreEvents, { setup = false } = {}) {
     }
   })();
 
+  /** Returns what went wrong, or nothing. */
+  async function upload(name: string, data: Uint8Array, print = false): Promise<string> {
+    ready = Promise.withResolvers();
+    ended = Promise.withResolvers();
+    flow.over = false;
+    void ended.promise.then(() => (flow.over = true));
+    frame("U", `${name}\n${data.length}\n${print ? 1 : 0}`);
+    const size = await ready.promise;
+    for (let at = 0; at < data.length && !flow.over; at += size) {
+      while (flow.blocks >= 5 && !flow.over) await released.promise;
+      flow.blocks++;
+      frame("D", data.subarray(at, at + size).toHex());
+    }
+    if (!flow.over) frame("E");
+    return ended.promise;
+  }
+
   return {
+    upload,
+    cancelUpload: (reason: string) => frame("X", reason),
     serial: (data: string) => frame("S", data),
     client: (message: string) => frame("C", message),
     clientConnected: () => frame("N"),

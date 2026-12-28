@@ -7,14 +7,13 @@
 #include <vector>
 
 #include "generated/protocol.hpp"
+#include "upload.hpp"
 
 namespace marlink {
 
 // What the core needs from the board it runs on.
-class Platform {
+class Platform : public Upload::Port {
  public:
-  virtual ~Platform() = default;
-  virtual void serialWrite(std::string_view data) = 0;
   // The printer does not answer: try the next baud rate.
   virtual void nextBaudRate() = 0;
   // To every connected web client.
@@ -22,13 +21,19 @@ class Platform {
   virtual void setWifi(std::string_view name, std::string_view password) = 0;
 };
 
-class Marlink {
+class Marlink : private Upload::Port {
  public:
   explicit Marlink(Platform &platform, bool setup);
 
   void onSerial(std::string_view data);
   void onClientMessage(std::string_view message);
   void onClientConnected();
+
+  // Uploads: start, then add blocks from Platform::uploadReady() on, then finish or cancel. Platform::uploadEnded()
+  // always comes in the end.
+  void startUpload(std::string_view name, uint32_t size, bool print);
+  Upload &upload() { return upload_; }
+
   // Call it often (every 10 ms or so) with a millisecond clock.
   void tick(uint32_t now);
 
@@ -38,12 +43,21 @@ class Marlink {
     bool quiet;  // my own polling: not shown in the terminal
   };
 
+  // Upload::Port
+  void serialWrite(std::string_view data) override { platform_.serialWrite(data); }
+  void sendPacket(const uint8_t *packet, size_t size) override { platform_.sendPacket(packet, size); }
+  void release(Block *block) override { platform_.release(block); }
+  void uploadReady(size_t blockSize) override { platform_.uploadReady(blockSize); }
+  void uploadEnded(std::string_view error) override;
+
+  bool uploading() const { return state_.job.status == State::Job::Status::uploading; }
   void onLine(std::string_view line);
   void parseHeaters(std::string_view line);
   void parseFile(std::string_view line);
   void parseIdentity(std::string_view line);
   void send(std::string_view gcode, bool quiet = false);
   void sendNext();
+  void print(std::string_view path);
   void poll();
   void forgetPrinter();
   void onAcknowledged(const std::string &gcode);
@@ -66,6 +80,14 @@ class Marlink {
   // When each thing was last heard from Marlin. poll() asks for whatever is too old, so it makes no difference
   // whether Marlin reports by itself.
   uint32_t heatersAt_ = 0, jobAt_ = 0, identityAt_ = 0;
+  // What this Marlin can do, from M115.
+  bool binaryTransfer_ = false, longNames_ = false;
+
+  // The job is "uploading" from startUpload() on. It starts once Marlin answered the G-code before it.
+  Upload upload_{*this};
+  std::string uploadName_;
+  bool printUpload_ = false;
+
   bool identified_ = false, filesWanted_ = false, listing_ = false;
   // M27 says the same while printing and paused. Paused holds until the position moves away from pausedAt_.
   bool pausedAtKnown_ = false;

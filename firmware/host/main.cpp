@@ -1,7 +1,9 @@
 // The real core as a program for this computer, for `bun dev` and the tests. One frame per line, first a letter,
 // then the data with newlines as \n and backslashes as double backslashes:
 //   in:  S serial data, C client message, N client connected, T the clock in ms
+//        U start an upload (name, size, 1 to print it), D a block of it in hex, E its end, X cancel it
 //   out: S serial data, B broadcast, R next baud rate, W wifi settings
+//        P a packet in hex, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
 #include <iostream>
 
 #include "../core/marlink.hpp"
@@ -23,9 +25,33 @@ static std::string unescape(std::string_view text) {
   return out;
 }
 
+static std::string toHex(const uint8_t *data, size_t size) {
+  std::string out;
+  char hex[3];
+  for (size_t i = 0; i < size; i++) {
+    snprintf(hex, sizeof hex, "%02x", data[i]);
+    out += hex;
+  }
+  return out;
+}
+
+static marlink::Block *toBlock(const std::string &hex) {
+  auto *block = new marlink::Block;
+  for (size_t i = 0; i + 1 < hex.size() && block->size < marlink::Block::MAX_DATA; i += 2)
+    block->data()[block->size++] = uint8_t(std::stoi(hex.substr(i, 2), nullptr, 16));
+  return block;
+}
+
 struct Host : marlink::Platform {
   static void frame(char type, std::string_view data) { std::cout << type << escape(data) << '\n' << std::flush; }
   void serialWrite(std::string_view data) override { frame('S', data); }
+  void sendPacket(const uint8_t *packet, size_t size) override { frame('P', toHex(packet, size)); }
+  void release(marlink::Block *block) override {
+    delete block;
+    frame('F', "");
+  }
+  void uploadReady(size_t blockSize) override { frame('Y', std::to_string(blockSize)); }
+  void uploadEnded(std::string_view error) override { frame('O', error); }
   void nextBaudRate() override { frame('R', ""); }
   void broadcast(const std::string &json) override { frame('B', json); }
   void setWifi(std::string_view name, std::string_view password) override {
@@ -44,6 +70,14 @@ int main(int argc, char **argv) {
       case 'S': core.onSerial(data); break;
       case 'C': core.onClientMessage(data); break;
       case 'N': core.onClientConnected(); break;
+      case 'U': {
+        const size_t name = data.find('\n'), size = data.find('\n', name + 1);
+        core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data.substr(size + 1) == "1");
+        break;
+      }
+      case 'D': core.upload().add(toBlock(data)); break;
+      case 'E': core.upload().finish(); break;
+      case 'X': core.upload().cancel(data); break;
       case 'T': core.tick(std::stoul(data)); break;
     }
   }

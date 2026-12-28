@@ -32,6 +32,7 @@ function setUp({ on = true, setup = false } = {}) {
         else if ("files" in message) seen.files = message.files;
         else seen.log.push(message.log);
       },
+      packet: (data) => printer.on && printer.marlin.packet(data),
       nextBaudRate: () => seen.baudChanges++,
       wifi: (...settings) => (seen.wifi = settings),
     },
@@ -157,6 +158,77 @@ test("reads several hotends once each", async () => {
     { id: "T0", current: 200, target: 210 },
     { id: "T1", current: 25, target: 0 },
   ]);
+});
+
+const gcode = (size: number) =>
+  Uint8Array.from({ length: size }, (_, i) => (i * 7 + (i >> 8)) & 0xff);
+
+/** Uploads while time passes. Returns the error, empty when all went well. */
+async function upload(t: ReturnType<typeof setUp>, name: string, data: Uint8Array, print = false) {
+  await t.until(() => t.seen.files && job(t.seen) === "none");
+  let result: string | undefined;
+  void t.core.upload(name, data, print).then((error) => (result = error));
+  await t.until(() => result !== undefined, 200);
+  return result;
+}
+
+test("uploads a file, byte for byte", async () => {
+  const t = setUp();
+  const data = gcode(100_000);
+  expect(await upload(t, "My part (v2).gcode", data)).toBe("");
+  expect(t.printer.marlin.contents.get("My part (v2).gcode")).toEqual(data);
+  await t.until(() => t.seen.files?.some((f) => f.name === "My part (v2).gcode"));
+  expect(job(t.seen)).toBe("none");
+});
+
+test("uploads files of awkward sizes", async () => {
+  const t = setUp();
+  for (const size of [0, 1, 4095, 4096, 4097, 12_288]) {
+    expect(await upload(t, `size${size}.gcode`, gcode(size))).toBe("");
+    expect(t.printer.marlin.contents.get(`size${size}.gcode`)).toEqual(gcode(size));
+  }
+});
+
+test("an upload survives lost and damaged packets", async () => {
+  const t = setUp();
+  let count = 0;
+  t.printer.marlin.disturb = (packet) => {
+    if (packet[3] !== 0x13) return undefined;
+    count++;
+    return count % 7 === 0 ? false : count % 5 === 0 ? true : undefined;
+  };
+  const data = gcode(150_000);
+  expect(await upload(t, "rough.gcode", data)).toBe("");
+  expect(t.printer.marlin.contents.get("rough.gcode")).toEqual(data);
+});
+
+test("prints a file after its upload", async () => {
+  const t = setUp();
+  expect(await upload(t, "now.gcode", gcode(400_000), true)).toBe("");
+  await t.until(() => job(t.seen) === "printing");
+});
+
+test("a cancelled upload leaves no file, and the printer usable", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  let result: string | undefined;
+  t.printer.marlin.disturb = (packet) => (packet[3] === 0x13 ? false : undefined);
+  void t.core.upload("half.gcode", gcode(200_000)).then((error) => (result = error));
+  await t.until(() => job(t.seen) === "uploading");
+  t.core.client("cancel");
+  await t.until(() => result !== undefined);
+  expect(result).toBe("Cancelled");
+  t.printer.marlin.disturb = () => undefined;
+  expect(t.printer.marlin.contents.size).toBe(0);
+  expect(await upload(t, "whole.gcode", gcode(5000))).toBe("");
+});
+
+test("an upload is refused during a print", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  t.core.client("print CUBE.GCO");
+  await t.until(() => job(t.seen) === "printing");
+  expect(await t.core.upload("no.gcode", gcode(10))).toBe("The printer is busy");
 });
 
 test("passes WiFi settings on", async () => {

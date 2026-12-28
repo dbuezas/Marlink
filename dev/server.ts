@@ -9,6 +9,7 @@ const marlin = new FakeMarlin((text) => core.serial(text));
 const core = startCore(
   {
     serial: (data) => marlin.receive(data),
+    packet: (data) => marlin.packet(data),
     broadcast: (json) => clients.forEach((client) => client.send(json)),
     wifi: (name) => console.log(`WiFi settings received for "${name}"`),
   },
@@ -24,10 +25,15 @@ const server = Bun.serve({
   hostname: "localhost",
   port: Number(process.env.PORT ?? 8080),
   async fetch(request, self) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/ws") {
       if (self.upgrade(request)) return undefined;
       return new Response("WebSocket only", { status: 400 });
+    }
+    if (pathname === "/upload" && request.method === "POST") {
+      const name = searchParams.get("name") ?? "upload.gcode";
+      const error = await core.upload(name, await request.bytes(), searchParams.has("print"));
+      return new Response(error || "Uploaded", { status: error ? 409 : 200 });
     }
     if (pathname !== "/") return new Response("Not found", { status: 404 });
     // A new process for each build, so changes are never cached.

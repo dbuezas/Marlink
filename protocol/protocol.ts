@@ -46,7 +46,7 @@ export const stateFields = {
   firmware: text(80),
   heaters: list(8, { id: text(4), current: decimal, target: decimal }),
   job: group({
-    status: choice("none", "printing", "paused"),
+    status: choice("none", "printing", "paused", "uploading"),
     file: text(128),
     done: count,
     total: count,

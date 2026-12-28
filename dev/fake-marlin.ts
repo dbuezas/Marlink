@@ -7,6 +7,13 @@ export class FakeMarlin {
     { path: "PARTS/BRACK~1.GCO", size: 950_000, name: "Parts/Bracket v3 (x4).gcode" },
     { path: "CUBE.GCO", size: 310_000, name: "cube.gco" },
   ];
+  /** The contents of the files that were uploaded. */
+  readonly contents = new Map<string, Uint8Array>();
+  /** For tests: return false to lose a packet, or true to damage it. */
+  disturb: (packet: Uint8Array) => boolean | undefined = () => undefined;
+  #binary = false;
+  #sync = 0;
+  #open?: { name: string; chunks: Uint8Array[] };
   readonly position = "X:10.00 Y:10.00 Z:0.00 E:0.00 Count X:800 Y:800 Z:0";
   #selected?: { path: string; size: number; name: string };
   #position = 0;
@@ -20,7 +27,60 @@ export class FakeMarlin {
     return `${show("T", this.hotend)} ${show("B", this.bed)} @:0 B@:0`;
   }
 
+  /** A packet of the binary file transfer (Marlin: feature/binary_stream.h). */
+  packet(data: Uint8Array) {
+    if (!this.#binary) return;
+    const disturbed = this.disturb(data);
+    if (disturbed === false) return;
+    if (disturbed) data = data.with(10, data[10]! ^ 1);
+    const view = new DataView(data.buffer, data.byteOffset);
+    const checksum = (end: number) => {
+      let low = 0;
+      let high = 0;
+      for (const byte of data.subarray(2, end)) {
+        low = (low + byte) % 255;
+        high = (high + low) % 255;
+      }
+      return low | (high << 8);
+    };
+    const [sync, type, size] = [data[2]!, data[3]!, view.getUint16(4, true)];
+    if (view.getUint16(0) !== 0xadb5 || view.getUint16(6, true) !== checksum(6))
+      throw new Error("Bad packet header");
+    const isSync = type === 1;
+    if (isSync) return this.write(`ss${this.#sync},4096,0.1.0\n`);
+    if (sync !== this.#sync) {
+      if (sync === (this.#sync + 255) % 256) this.write(`ok${sync}\n`); // had it: the "ok" was lost
+      return;
+    }
+    if (size && view.getUint16(8 + size, true) !== checksum(8 + size))
+      return this.write(`echo:Packet(${sync}) payload corrupt\nrs${sync}\n`);
+    this.#sync = (sync + 1) % 256;
+    this.write(`ok${sync}\n`);
+    const payload = data.slice(8, 8 + size);
+    if (type === 0x02) this.#binary = false;
+    else if (type === 0x10) this.write("PFT:version:0.1.0:compression:none\n");
+    else if (type === 0x11) {
+      const name = new TextDecoder().decode(payload.subarray(2, -1));
+      if (this.#printing) return this.write("PFT:busy\n");
+      this.#open = { name, chunks: [] };
+      this.write("PFT:success\n");
+    } else if (type === 0x13) this.#open?.chunks.push(payload);
+    else if (type === 0x14) {
+      this.#open = undefined;
+      this.write("PFT:success\n");
+    } else if (type === 0x12 && this.#open) {
+      const { name, chunks } = this.#open;
+      const content = new Uint8Array(Buffer.concat(chunks));
+      this.contents.set(name, content);
+      this.files = this.files.filter((f) => f.name !== name);
+      this.files.push({ path: `UPLOA~${this.contents.size}.GCO`, size: content.length, name });
+      this.#open = undefined;
+      this.write("PFT:success\n");
+    }
+  }
+
   receive(text: string) {
+    if (this.#binary) return;
     for (const line of text.split("\n")) if (line.trim()) this.#command(line.trim());
   }
 
@@ -38,15 +98,21 @@ export class FakeMarlin {
       out.push(
         "FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:00:00) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Fake Printer KINEMATICS:Cartesian EXTRUDER_COUNT:1 UUID:0",
         "Cap:AUTOREPORT_TEMP:1",
+        "Cap:BINARY_FILE_TRANSFER:1",
+        "Cap:LFN_WRITE:1",
       );
-    else if (code === "M20")
+    else if (line === "M28 B1") {
+      this.#binary = true;
+      this.#sync = 0;
+      out.push("echo:Switching to Binary Protocol");
+    } else if (code === "M20")
       out.push(
         "Begin file list",
         ...this.files.map((f) => `${f.path} ${f.size} ${f.name}`),
         "End file list",
       );
     else if (code === "M23") {
-      this.#selected = this.files.find((f) => f.path === argument);
+      this.#selected = this.files.find((f) => f.path === argument || f.name === argument);
       this.#position = 0;
       out.push(
         ...(this.#selected
