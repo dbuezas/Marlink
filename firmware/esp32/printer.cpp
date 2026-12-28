@@ -101,7 +101,23 @@ struct Board : marlink::Platform {
   Spi spi;
   bool useSpi = false;  // for the running upload
 
-  void serialWrite(std::string_view data) override { uart_write_bytes(UART, data.data(), data.size()); }
+  // Sleeps while the driver's buffer is full. uart_write_bytes() alone does not: it keeps the CPU busy until there is
+  // space, and an upload that takes more than 5 seconds would end in a restart by the watchdog.
+  static void write(const char *data, size_t size) {
+    while (size) {
+      size_t space = 0;
+      uart_get_tx_buffer_free_size(UART, &space);
+      if (space < std::min<size_t>(size, 256)) {
+        vTaskDelay(1);
+        continue;
+      }
+      const size_t part = std::min(size, space);
+      uart_write_bytes(UART, data, part);
+      data += part;
+      size -= part;
+    }
+  }
+  void serialWrite(std::string_view data) override { write(data.data(), data.size()); }
   void nextBaudRate() override {
     rate = (rate + 1) % std::size(BAUD_RATES);
     uart_wait_tx_done(UART, pdMS_TO_TICKS(100));
@@ -117,7 +133,7 @@ struct Board : marlink::Platform {
       spi.waitFor(packet);  // sent before, now with new contents
       spi.send(packet, size);
     } else
-      uart_write_bytes(UART, packet, size);
+      write(reinterpret_cast<const char *>(packet), size);
   }
   void release(Block *block) override {
     spi.waitFor(block->packet);
@@ -130,6 +146,7 @@ struct Board : marlink::Platform {
   }
   void uploadEnded(std::string_view error) override {
     uploadError = error;
+    useSpi = false;
     xEventGroupSetBits(uploadEvents, ENDED);
   }
 };

@@ -97,6 +97,8 @@ class Marlink : private Upload::Port {
   // When each thing was last heard from Marlin. poll() asks for whatever is too old, so it makes no difference
   // whether Marlin reports by itself.
   uint32_t heatersAt_ = 0, jobAt_ = 0, identityAt_ = 0;
+  bool askedBinary_ = false;  // looking for the printer, and waiting whether it is in binary mode
+  uint32_t askedBinaryAt_ = 0;
   // What this Marlin can do, from M115.
   bool binaryTransfer_ = false, longNames_ = false;
 

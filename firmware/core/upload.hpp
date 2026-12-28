@@ -79,6 +79,11 @@ class BinaryUpload : public Upload {
   void cancel(std::string_view reason) override;
   bool active() const override { return phase_ != Phase::idle; }
   uint32_t acknowledged() const override { return acknowledged_; }
+
+  // Marlin stays in binary mode, where it understands no G-code, when Marlink restarts during an upload.
+  void askWhetherBinary();                     // only a Marlin in binary mode answers
+  bool leaveBinary(std::string_view answer);  // true when this was that answer
+
   void onLine(std::string_view line) override;
   void tick(uint32_t now) override;
 

@@ -11,6 +11,7 @@ namespace {
 constexpr uint32_t REFRESH_MS = 2500;           // ask again for anything older than this
 constexpr uint32_t CANCEL_MS = 200;  // after M524, Marlin drops the commands that wait in its queue
 constexpr uint32_t ANSWER_TIMEOUT_MS = 5000;   // Marlin says "busy" every 2 s during long commands
+constexpr uint32_t BINARY_ANSWER_MS = 100;
 constexpr uint32_t DISCOVERY_TIMEOUT_MS = 1500; // the same while looking for a printer
 constexpr uint32_t PUBLISH_MS = 250;
 constexpr size_t MAX_LINE = 512;
@@ -101,6 +102,10 @@ void Marlink::onSerial(std::string_view data) {
 
 void Marlink::onLine(std::string_view line) {
   if (upload_->active()) return upload_->onLine(line);
+  if (askedBinary_ && binaryUpload_.leaveBinary(line)) {
+    askedBinary_ = false;  // so this is the right baud rate: ask again who is there
+    return;
+  }
   if (line == "start") {  // Marlin restarted
     forgetPrinter();
     log('<', line);
@@ -324,6 +329,11 @@ void Marlink::sendNext() {
 }
 
 void Marlink::poll() {
+  if (askedBinary_) {
+    if (now_ - askedBinaryAt_ < BINARY_ANSWER_MS) return;
+    askedBinary_ = false;
+    if (!identified_) platform_.nextBaudRate();
+  }
   if (inFlight_) {
     // Marlin's emergency parser acts on M524 at once, and then it is among the commands that Marlin drops.
     if (queue_.front().text == "M524" && now_ - aliveAt_ >= CANCEL_MS) return onAnswer();
@@ -338,7 +348,10 @@ void Marlink::poll() {
     // Two in a row: lost bytes look the same as a printer that is off. Start over in both cases.
     const bool wasConnected = state_.connected;
     forgetPrinter();
-    if (!wasConnected) platform_.nextBaudRate();
+    if (wasConnected) return;
+    binaryUpload_.askWhetherBinary();
+    askedBinaryAt_ = now_;
+    askedBinary_ = true;
     return;
   }
   if (uploading()) {

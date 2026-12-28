@@ -135,6 +135,18 @@ void BinaryUpload::cancel(std::string_view reason) {
   if (active() && !cleaningUp()) fail(reason);
 }
 
+void BinaryUpload::askWhetherBinary() {
+  port_.sendPacket(control_, frame(control_, SYNC, 0, 0));
+  port_.serialWrite("\n");  // a Marlin that reads it as text gets a complete line
+}
+
+bool BinaryUpload::leaveBinary(std::string_view answer) {
+  const int sync = numberAfter(answer, "ss");
+  if (sync < 0) return false;
+  port_.sendPacket(control_, frame(control_, CLOSE_STREAM, sync, 0));
+  return true;
+}
+
 void BinaryUpload::sendControl() {
   size_t size = 0;
   uint8_t type = 0;

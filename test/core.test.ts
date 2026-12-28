@@ -186,6 +186,13 @@ test("uploads a file, byte for byte", async () => {
   expect(job(t.seen)).toBe("none");
 });
 
+test("finds a printer that was left in binary mode", async () => {
+  const { printer, seen, until } = setUp();
+  printer.marlin.receive("M28 B1\n");
+  await until(() => seen.state?.connected, 5);
+  expect(seen.baudChanges).toBe(0);
+});
+
 test("uploads to a Marlin with small packets", async () => {
   const t = setUp();
   t.printer.marlin.packetSize = 96;
