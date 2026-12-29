@@ -263,8 +263,7 @@ static std::string receiveUpload(httpd_req_t *request) {
   return pass(form->filename, request->content_len, form->print, [&form](char *to, size_t size) { return form->read(to, size); });
 }
 
-static void uploadTask(void *argument) {
-  auto *request = static_cast<httpd_req_t *>(argument);
+static void answerUpload(httpd_req_t *request) {
   const int64_t start = esp_timer_get_time();
   const std::string error = receiveUpload(request);
   const uint32_t milliseconds = (esp_timer_get_time() - start) / 1000;
@@ -292,6 +291,10 @@ static void uploadTask(void *argument) {
     httpd_sess_trigger_close(server, httpd_req_to_sockfd(request));
   }
   httpd_req_async_handler_complete(request);
+}
+
+static void uploadTask(void *argument) {
+  answerUpload(static_cast<httpd_req_t *>(argument));  // a function of its own: vTaskDelete() does not free what is still in use here
   uploadStackLeft = uxTaskGetStackHighWaterMark(nullptr);
   vTaskDelete(nullptr);
 }
