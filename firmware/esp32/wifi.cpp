@@ -50,15 +50,16 @@ constexpr size_t ESP3D_SSID = 1, ESP3D_PASSWORD = 34, ESP3D_VERSION = 168;
 static bool fromEsp3d(wifi_config_t &config) {
   nvs_handle_t storage;
   if (nvs_open("eeprom", NVS_READONLY, &storage) != ESP_OK) return false;
-  static char block[2048];
-  size_t size = sizeof block - 1;
+  std::vector<char> settings(2048);  // the last byte stays 0
+  char *const block = settings.data();
+  size_t size = settings.size() - 1;
   const bool found = nvs_get_blob(storage, "eeprom", block, &size) == ESP_OK;
   nvs_close(storage);
   const char *name = block + ESP3D_SSID, *password = block + ESP3D_PASSWORD, *version = block + ESP3D_VERSION;
   if (!found || strncmp(version, "ESP3D", 5) || !*name) return false;
   copy(config.sta.ssid, {name, strnlen(name, 32)});
   copy(config.sta.password, {password, strnlen(password, 64)});
-  memset(block, 0, sizeof block);
+  memset(block, 0, settings.size());
   return true;
 }
 
@@ -94,14 +95,14 @@ static void answerNames(void *) {
   address.sin_family = AF_INET;
   address.sin_port = htons(53);
   bind(port, reinterpret_cast<sockaddr *>(&address), sizeof address);
-  static uint8_t packet[512];
+  std::vector<uint8_t> packet(512);
   for (;;) {
     sockaddr_in from;
     socklen_t length = sizeof from;
-    const int got = recvfrom(port, packet, sizeof packet, 0, reinterpret_cast<sockaddr *>(&from), &length);
+    const int got = recvfrom(port, packet.data(), packet.size(), 0, reinterpret_cast<sockaddr *>(&from), &length);
     if (got < 0) vTaskDelay(pdMS_TO_TICKS(100));
-    const size_t size = marlink::answerDns(packet, std::max(got, 0), sizeof packet, {192, 168, 4, 1});
-    if (size) sendto(port, packet, size, 0, reinterpret_cast<sockaddr *>(&from), length);
+    const size_t size = marlink::answerDns(packet.data(), std::max(got, 0), packet.size(), {192, 168, 4, 1});
+    if (size) sendto(port, packet.data(), size, 0, reinterpret_cast<sockaddr *>(&from), length);
   }
 }
 

@@ -170,9 +170,14 @@ static esp_err_t update(httpd_req_t *request) {
   if (!slot || !request->content_len || request->content_len > slot->size) return refuse(request, "Wrong size");
   esp_ota_handle_t handle;
   if (esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &handle) != ESP_OK) return refuse(request, "Cannot write");
-  static char data[4096];
+  // An update must also work when there is hardly any memory left: it may be what repairs that.
+  static char little[256];
+  constexpr size_t MUCH = 4096;
+  const std::unique_ptr<char[]> much(new (std::nothrow) char[MUCH]);
+  char *const data = much ? much.get() : little;
+  const size_t most = much ? MUCH : sizeof little;
   for (size_t left = request->content_len; left;) {
-    const int size = httpd_req_recv(request, data, std::min(left, sizeof data));
+    const int size = httpd_req_recv(request, data, std::min(left, most));
     if (size <= 0 || esp_ota_write(handle, data, size) != ESP_OK) {
       esp_ota_abort(handle);
       return refuse(request, "The upload stopped or is not a firmware");
