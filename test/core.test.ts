@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { FakeMarlin } from "../dev/fake-marlin.ts";
-import type { State } from "../protocol/protocol.ts";
+import { joinFiles, type State } from "../protocol/protocol.ts";
 import { setUp, upload } from "./printer.ts";
 
 const job = (seen: { state?: State }) => seen.state?.job.status;
@@ -151,6 +151,36 @@ test("a printer that goes away is shown as disconnected, and found again", async
   expect(seen.state?.heaters).toEqual([]);
   printer.on = true;
   await until(() => seen.state?.connected);
+});
+
+test("sends a long file list in parts that fit into a packet", async () => {
+  const { core, seen, printer, until } = setUp();
+  const files = Array.from({ length: 100 }, (_, i) => ({
+    path: `LONG/PART~${i}.GCO`,
+    size: 1000 + i,
+    name: `Long/${"A part with a long name ".repeat(i % 5)}${i}.gcode`,
+  }));
+  printer.marlin.files = files;
+  await until(() => seen.files);
+  expect(seen.files).toEqual(files);
+  expect(seen.fileParts.length).toBeGreaterThan(5);
+  expect(Math.max(...seen.fileParts)).toBeLessThan(1400);
+  printer.marlin.files = [];
+  seen.fileParts = [];
+  core.client("files");
+  await until(() => seen.fileParts.length);
+  expect(seen.files).toEqual([]);
+});
+
+test("a file list with a part missing is not shown", () => {
+  const file = (path: string) => ({ path, name: path, size: 1 });
+  const join = joinFiles();
+  expect(join({ files: [file("C")], from: 2, total: 3 })).toBeUndefined();
+  expect(join({ files: [file("A")], from: 0, total: 3 })).toBeUndefined();
+  expect(join({ files: [file("C")], from: 2, total: 3 })).toBeUndefined();
+  expect(join({ files: [file("A"), file("B")], from: 0, total: 3 })).toBeUndefined();
+  expect(join({ files: [file("C")], from: 2, total: 3 })).toHaveLength(3);
+  expect(join({ files: [file("A")] })).toHaveLength(1);
 });
 
 test("reads the files again after one is deleted", async () => {

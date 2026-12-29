@@ -2,7 +2,13 @@
 // The firmware owns the truth. Commands never change these values here: the next state does.
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import type { Command, Message, PrinterFile, State } from "../../protocol/protocol.ts";
+import {
+  type Command,
+  joinFiles,
+  type Message,
+  type PrinterFile,
+  type State,
+} from "../../protocol/protocol.ts";
 
 const LOG_LINES = 500;
 
@@ -14,6 +20,7 @@ export { data, log, online };
 let socket: WebSocket;
 
 function connect() {
+  const join = joinFiles();
   socket = new WebSocket(`ws://${location.host}/ws`);
   socket.onopen = () => setOnline(true);
   socket.onclose = () => {
@@ -23,8 +30,10 @@ function connect() {
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data as string) as Message;
     if ("state" in message) setData("state", reconcile(message.state, { key: "id" }));
-    else if ("files" in message) setData("files", reconcile(message.files, { key: "path" }));
-    else setLog((lines) => [...lines.slice(1 - LOG_LINES), message.log]);
+    else if ("files" in message) {
+      const files = join(message);
+      if (files) setData("files", reconcile(files, { key: "path" }));
+    } else setLog((lines) => [...lines.slice(1 - LOG_LINES), message.log]);
   };
 }
 connect();

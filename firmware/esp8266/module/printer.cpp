@@ -92,7 +92,7 @@ struct Board : marlink::Platform {
       return;
     if (outbox.size() + json.size() > TCP_MSS) sendOutbox();
     if (json.size() < TCP_MSS) return device::addFrame(outbox, json);
-    // The list of files: there may be no RAM for a second one.
+    // Too long for the outbox: it goes out as it is, without a second copy in the RAM.
     const std::string head = device::frameHead(json.size());
     for (auto &client : device::dashboards) {
       if (client.connected()) device::send(client, head);

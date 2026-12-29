@@ -102,5 +102,19 @@ export type PrinterFile = Values<typeof fileFields>;
 /** The answer to GET /networks, the strongest first. The device is also the name of its own network. */
 export type Networks = { device: string; networks: Values<typeof networkFields>[] };
 export type Command = (typeof commands)[number];
-/** Firmware to UI, as JSON: exactly one of these keys. */
-export type Message = { state: State } | { files: PrinterFile[] } | { log: string };
+/** The list of files, or a part of it: those from number `from` on, of `total`. Without the two it is all of them. */
+export type FilesMessage = { files: PrinterFile[]; from?: number; total?: number };
+/** Firmware to UI, as JSON: exactly one of `state`, `files` and `log`. */
+export type Message = { state: State } | FilesMessage | { log: string };
+
+/** Puts the parts of the file list together. Returns the list once it is complete. */
+export function joinFiles() {
+  let have: PrinterFile[] = [];
+  return ({ files, from = 0, total = files.length }: FilesMessage) => {
+    if (from === 0) have = [];
+    // A part is missing, or this client came in the middle: the whole list is sent again for every new client.
+    if (from !== have.length) return undefined;
+    have = [...have, ...files];
+    return have.length === total ? have : undefined;
+  };
+}
