@@ -1,6 +1,7 @@
 import "./style.css";
 import { type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { BedMap } from "./bed-map.tsx";
 import { data, online, send } from "./connection.ts";
 import { Controls } from "./controls.tsx";
 import { Files } from "./files.tsx";
@@ -38,6 +39,7 @@ function Dashboard(props: { state: State }): JSX.Element {
       <Show when={!props.state.card}>
         <Temperatures heaters={props.state.heaters} busy={props.state.job.status !== "none"} />
         <Controls disabled={!props.state.connected || props.state.job.status !== "none"} />
+        <BedMap disabled={!props.state.connected || props.state.job.status !== "none"} />
       </Show>
       <Files
         files={data.files}
