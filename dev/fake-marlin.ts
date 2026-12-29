@@ -18,6 +18,8 @@ export class FakeMarlin {
    * HOST_PROMPT_SUPPORT the buttons of two questions, as my printer asks them.
    */
   parks: "" | "silently" | "asking" = "";
+  /** HOST_ACTION_COMMANDS: it says when it pauses and goes on. */
+  hostActions = true;
   binaryTransfer = true;
   /** Print speed in percent. */
   speed = 100;
@@ -306,10 +308,13 @@ export class FakeMarlin {
     } else if (code === "M25") {
       this.#printing = false;
       if (this.parks) {
-        this.write("//action:paused\necho:Send M108 to resume\n");
+        const action = (name: string) => this.hostActions && this.write(`//action:${name}\n`);
+        action("paused");
+        this.write("echo:Send M108 to resume\n");
         const resume = () => {
           this.#printing = true;
-          this.write("//action:resumed\nok\n");
+          action("resumed");
+          this.write("ok\n");
         };
         if (this.parks === "silently") return this.#waitForUser({ M108: resume });
         const purged = () => this.#ask("Paused", { PurgeMore: purged, Continue: resume });
