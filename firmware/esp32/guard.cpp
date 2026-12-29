@@ -2,6 +2,7 @@
 
 #include <atomic>
 
+#include "blackbox.hpp"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -26,6 +27,7 @@ bool onTrial() {
 }
 
 void giveUp() {
+  blackbox::add(onTrial() ? "! Back to the previous firmware: nobody reached this one" : "! No WiFi for long");
   if (onTrial()) esp_ota_mark_app_invalid_rollback_and_reboot();
   esp_restart();
 }
