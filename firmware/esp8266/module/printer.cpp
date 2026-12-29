@@ -138,7 +138,7 @@ marlink::Response octoprint(std::string_view method, std::string_view path, std:
 
 bool uploading() { return active; }
 
-std::string upload(const std::string &name, uint32_t size, bool print, const std::function<int(char *to, size_t size)> &read,
+std::string upload(const std::string &name, uint32_t size, const bool &print, const std::function<int(char *to, size_t size)> &read,
                    void (*wait)()) {
   // The first bytes say whether the file is packed, which Marlin has to know before it gets any data.
   char start[marlink::Packing::HEADER];
@@ -173,7 +173,7 @@ std::string upload(const std::string &name, uint32_t size, bool print, const std
   }
 
   const auto packing = marlink::Packing::of({start, have});
-  core->startUpload(name, size, print, packing);
+  core->startUpload(name, size, packing);
   while (!blockSize && !ended) wait();
 
   size_t extra = have - packing.skip();  // read, but part of the file
@@ -197,7 +197,7 @@ std::string upload(const std::string &name, uint32_t size, bool print, const std
     else
       core->upload().add(block);
   }
-  if (!ended) core->upload().finish();
+  if (!ended) core->finishUpload(print);
   while (!ended) wait();
   return uploadError;
 }

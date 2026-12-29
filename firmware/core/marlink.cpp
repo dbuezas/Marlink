@@ -424,13 +424,18 @@ void Marlink::poll() {
   }
 }
 
-void Marlink::startUpload(std::string_view name, uint32_t size, bool print, Packing packing) {
+void Marlink::startUpload(std::string_view name, uint32_t size, Packing packing) {
   if (!identified_) return platform_.uploadEnded("The printer is not connected");
   if (uploading() || state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
   if (packing.compressor && !binaryTransfer_)
     return platform_.uploadEnded("This file is packed. Marlin needs BINARY_FILE_TRANSFER to unpack it");
   upload_ = binaryTransfer_ ? static_cast<Upload *>(&binaryUpload_) : &textUpload_;
-  request_ = {cardName(name, longNames_), size, print, packing};
+  request_ = {cardName(name, longNames_), size, packing};
+}
+
+void Marlink::finishUpload(bool print) {
+  if (request_) request_->print = print;
+  upload_->finish();
 }
 
 void Marlink::cancelUpload(std::string_view reason) {

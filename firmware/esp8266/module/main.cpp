@@ -34,7 +34,7 @@ void whileWaiting() {
 void upload(Request &request) {
   spare = device::spareRam();
   window = TCP_WND;  // the serial port is much slower than the network
-  device::receive(request, [](const std::string &name, uint32_t atMost, bool print, auto read) {
+  device::receive(request, [](const std::string &name, uint32_t atMost, const bool &print, auto read) {
     return printer::upload(name, atMost, print, read, whileWaiting);
   });
 }

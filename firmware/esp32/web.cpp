@@ -178,9 +178,9 @@ static std::string queryValue(httpd_req_t *request, const char *key) {
   return decoded;
 }
 
-// Passes a file on to the printer. read: like httpd_req_recv(), 0 at the end of the file.
+// Passes a file on to the printer. read: like httpd_req_recv(), 0 at the end of the file. print: may change until then.
 template <class Read>
-static std::string pass(const std::string &name, size_t size, bool print, Read read) {
+static std::string pass(const std::string &name, size_t size, const bool &print, Read read) {
   // The first bytes say whether the file is packed, which Marlin has to know before it gets any data.
   char start[marlink::Packing::HEADER];
   size_t have = 0;
@@ -191,7 +191,7 @@ static std::string pass(const std::string &name, size_t size, bool print, Read r
     have += got;
   }
   const auto packing = marlink::Packing::of({start, have});
-  const size_t blockSize = printer::startUpload(name, size, print, packing);
+  const size_t blockSize = printer::startUpload(name, size, packing);
   size_t extra = have - packing.skip();  // read, but part of the file
   for (bool more = blockSize > 0; more;) {
     auto *block = printer::freeBlock();
@@ -211,7 +211,7 @@ static std::string pass(const std::string &name, size_t size, bool print, Read r
     }
     printer::add(block);
   }
-  printer::finishUpload();
+  printer::finishUpload(print);
   return printer::uploadResult();
 }
 

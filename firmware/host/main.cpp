@@ -1,7 +1,7 @@
 // The real core as a program for this computer, for `bun dev` and the tests. One frame per line, first a letter,
 // then the data with newlines as \n and backslashes as double backslashes:
 //   in:  S serial data, C client message, N client connected, T the clock in ms
-//        U start an upload (name, size, 1 to print it, first bytes in hex), D a block of it in hex, E its end, X cancel it
+//        U start an upload (name, size, first bytes in hex), D a block of it in hex, E its end (1 to print it), X cancel it
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //        H a request of OctoPrint's API: method, path, body
 //        A a DNS question in hex, L networks: name, dBm, 1 if secure, and so on
@@ -141,8 +141,8 @@ int main(int argc, char **argv) {
       case 'U': {
         host.spi = true;
         const size_t name = data.find('\n'), size = data.find('\n', name + 1);
-        core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)), data[size + 1] == '1',
-                         marlink::Packing::of(fromHex(data.substr(size + 3))));
+        core.startUpload(data.substr(0, name), std::stoul(data.substr(name + 1)),
+                         marlink::Packing::of(fromHex(data.substr(size + 1))));
         break;
       }
       case 'H': {
@@ -173,7 +173,7 @@ int main(int argc, char **argv) {
       case 'G': Host::frame('G', throughOutbox(data)); break;
       case 'M': Host::frame('M', parseMultipart(data)); break;
       case 'D': core.upload().add(toBlock(data)); break;
-      case 'E': core.upload().finish(); break;
+      case 'E': core.finishUpload(data == "1"); break;
       case 'X': core.cancelUpload(data); break;
       case 'T': core.tick(std::stoul(data)); break;
     }

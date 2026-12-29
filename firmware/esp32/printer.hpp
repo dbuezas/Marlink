@@ -16,11 +16,11 @@ marlink::Response octoprint(const char *method, std::string_view path, const std
 
 // One upload at a time, from one task: startUpload, then freeBlock and add for the data, finishUpload, uploadResult.
 // Returns the size for the blocks, or 0 if there is no upload: uploadResult() says why.
-size_t startUpload(const std::string &name, uint32_t size, bool print, marlink::Packing packing);
+size_t startUpload(const std::string &name, uint32_t size, marlink::Packing packing);
 // An empty block, or nullptr if the upload ended.
 marlink::Block *freeBlock();
 void add(marlink::Block *block);
-void finishUpload();
+void finishUpload(bool print);
 void cancelUpload(const char *reason);
 // Waits for the end. What went wrong, or nothing.
 std::string uploadResult();
