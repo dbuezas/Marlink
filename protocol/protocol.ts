@@ -94,7 +94,7 @@ export const commands = [
   "resume",
   "cancel",
   "answer", // the name of a button of the question
-  "remove", // a file's path. Only WiFi SD cards do this
+  "remove", // a file's path. Not during a print
   "files", // read the file list again
   "wifi", // network name, newline, password
   "baud", // one of baudRates, or "auto"
