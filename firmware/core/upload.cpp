@@ -33,7 +33,18 @@ struct Checksum {
   uint32_t low = 0, high = 0;
   void add(const uint8_t *data, size_t size) {
     static_assert(Block::HEADER + Block::MAX_DATA <= 5802, "the sums would overflow");
-    for (size_t i = 0; i < size; i++) high += low += data[i];
+    const uint8_t *const end = data + size;
+    while (data < end && uintptr_t(data) % 4) high += low += *data++;
+    // Four bytes with one read, which takes the ESP8266 about half the time. Both chips are little endian.
+    for (; end - data >= 4; data += 4) {
+      uint32_t word;
+      memcpy(&word, __builtin_assume_aligned(data, 4), 4);
+      high += low += word & 0xFF;
+      high += low += word >> 8 & 0xFF;
+      high += low += word >> 16 & 0xFF;
+      high += low += word >> 24;
+    }
+    while (data < end) high += low += *data++;
     low %= 255;
     high %= 255;
   }
