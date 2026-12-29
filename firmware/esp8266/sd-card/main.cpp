@@ -180,7 +180,7 @@ std::string save(const std::string &path, uint32_t size, Read read) {
 }
 
 void upload(Request &request) {
-  device::receive(request, [](const std::string &name, uint32_t atMost, bool print, auto read) -> std::string {
+  device::receive(request, [](const std::string &name, uint32_t atMost, const bool &print, auto read) -> std::string {
     const std::string error = save(cardName(name), atMost, read);
     if (error.empty() && print) return "The file is on the SD card, but this board cannot start prints: start it at the printer";
     return error;

@@ -51,7 +51,7 @@ uint32_t spareRam();
 // The answer to an upload, in the form of OctoPrint's.
 void answerUpload(Request &request, const std::string &error, uint32_t milliseconds);
 // Finds the file in the request, as slicers and browsers send it or as the plain body, and passes it on:
-// save(name, size at most, print, read) returns what went wrong.
+// save(name, size at most, print, read) returns what went wrong. print may change until read returns 0.
 template <class Save>
 void receive(Request &request, Save save);
 
@@ -76,7 +76,8 @@ void device::receive(Request &request, Save save) {
     mark = mark.substr(0, mark.find(';'));
     if (mark.size() > 1 && mark.front() == '"') mark = mark.substr(1, mark.size() - 2);
     const auto form = std::make_unique<marlink::Multipart<decltype(body)>>(body, mark);
-    error = form->findFile() ? save(form->filename, atMost, print || form->print, [&](char *to, size_t size) { return form->read(to, size); })
+    form->print = print;
+    error = form->findFile() ? save(form->filename, atMost, form->print, [&](char *to, size_t size) { return form->read(to, size); })
                              : "There is no file in the request";
   }
   answerUpload(request, error, millis() - start);

@@ -32,6 +32,29 @@ test.each([1, 7, 1460, 5000])(
   },
 );
 
+test.each([1, 7, 5000])("reads what comes after the file, %d bytes at a time", async (piece) => {
+  const field = (name: string, value: string) =>
+    `--B\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+  const file = (name: string) =>
+    `--B\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\n\r\nG28\r\n`;
+  const read = (...parts: string[]) =>
+    parse(new TextEncoder().encode(`${parts.join("")}--B--\r\n`), "B", piece);
+  const data = new TextEncoder().encode("G28");
+  const found = { filename: "a.g", last: 0, data };
+  expect(await read(file("a.g"), field("path", ""), field("print", "true"))).toEqual({
+    ...found,
+    print: true,
+  });
+  expect(await read(file("a.g"), field("print", "false"))).toEqual({ ...found, print: false });
+  expect(await read(file("a.g"))).toEqual({ ...found, print: false });
+  for (const yes of ["True", "1", "yes"])
+    expect((await read(file("a.g"), field("print", yes))).print).toBe(true);
+  for (const no of ["False", "0", ""])
+    expect((await read(file("a.g"), field("print", no))).print).toBe(false);
+  // Only the first file counts.
+  expect(await read(file("a.g"), file("b.g"))).toEqual({ ...found, print: false });
+});
+
 test("a body that stops early is an error, not a shorter file", async () => {
   const body = 'x--B\r\nContent-Disposition: form-data; name="file"; filename="a.g"\r\n\r\nG28\nG1';
   const result = await parse(new TextEncoder().encode(body.slice(1)), "B", 1000);

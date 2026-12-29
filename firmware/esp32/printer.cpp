@@ -251,11 +251,11 @@ marlink::Response octoprint(const char *method, std::string_view path, const std
   return response;
 }
 
-size_t startUpload(const std::string &name, uint32_t size, bool print, marlink::Packing packing) {
+size_t startUpload(const std::string &name, uint32_t size, marlink::Packing packing) {
   xEventGroupClearBits(uploadEvents, READY | ENDED);
   post([=](auto &core) {
     platform.useSpi = platform.spi.offered();
-    core.startUpload(name, size, print, packing);
+    core.startUpload(name, size, packing);
   });
   const auto bits = xEventGroupWaitBits(uploadEvents, READY | ENDED, pdFALSE, pdFALSE, portMAX_DELAY);
   return bits & ENDED ? 0 : uploadBlockSize;
@@ -271,8 +271,8 @@ Block *freeBlock() {
 void add(Block *block) {
   post([block](auto &core) { core.upload().add(block); });
 }
-void finishUpload() {
-  post([](auto &core) { core.upload().finish(); });
+void finishUpload(bool print) {
+  post([print](auto &core) { core.finishUpload(print); });
 }
 void cancelUpload(const char *reason) {
   post([reason](auto &core) { core.cancelUpload(reason); });
