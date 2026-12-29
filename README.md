@@ -154,7 +154,7 @@ And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the of
 
 ## Update
 
-With the `-update.bin` file of your board, over WiFi:
+In the dashboard, under **Update**: it looks for a new version and installs it, or takes a file that you choose. Or with the `-update.bin` file of your board, from a terminal:
 
 ```sh
 curl --data-binary @marlink-btt-esp32u-update.bin http://marlink.local/update

@@ -38,3 +38,16 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" release/* --title "Marlink ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}
+      # The dashboard updates itself from here: browsers may not download the files of a release.
+      - name: Put the files for updates in the branch firmware-files
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p "files/$version"
+          cp release/*-update.bin release/marlink-esp8266-module.bin release/marlink-btt-tf-cloud.bin "files/$version/"
+          cd files
+          git init -q -b firmware-files
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Marlink $version"
+          git push -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" firmware-files
+        env:
+          GH_TOKEN: ${{ github.token }}
