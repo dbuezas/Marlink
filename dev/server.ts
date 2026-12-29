@@ -3,6 +3,7 @@
 import type { ServerWebSocket } from "bun";
 import { startCore } from "./core.ts";
 import { FakeMarlin } from "./fake-marlin.ts";
+import type { Networks } from "../protocol/protocol.ts";
 
 const clients = new Set<ServerWebSocket>();
 const marlin = new FakeMarlin((text) => core.serial(text));
@@ -39,6 +40,15 @@ const server = Bun.serve({
       const { status, body } = await core.octoprint(request.method, pathname, await request.text());
       return new Response(body || null, { status });
     }
+    if (pathname === "/networks")
+      return Response.json({
+        device: "marlink",
+        networks: [
+          { name: "Home", signal: 90, secure: true },
+          { name: "Coffee shop", signal: 40, secure: false },
+          { name: "Neighbour's router", signal: 20, secure: true },
+        ],
+      } satisfies Networks);
     if (pathname !== "/") return new Response("Not found", { status: 404 });
     // A new process for each build, so changes are never cached.
     const build = Bun.spawnSync(["bun", "web/build.ts"], { cwd: `${import.meta.dir}/..` });

@@ -23,7 +23,7 @@ You need a printer with Marlin and an SD card, and one of these boards:
 2. Connect the board to your computer by USB, **not plugged into the printer**. The BIGTREETECH modules have no USB port: they need a 3.3 V USB to serial adapter on TX, RX and GND, and IO0 connected to GND while they start.
 3. Open Espressif's [web flasher](https://espressif.github.io/esptool-js/) in Chrome, connect, and write the file at address `0x0`.
 4. Put the module into the printer's WiFi socket, or [wire the development board](#wire-a-development-board).
-5. Join the WiFi network **marlink**, open <http://192.168.4.1>, and enter the name and password of your own network.
+5. Join the WiFi network **marlink** with your phone. The page opens by itself: choose your network and enter its password. If it does not open, go to <http://192.168.4.1>.
 6. Open <http://marlink.local>.
 
 The serial port must be enabled in Marlin (`SERIAL_PORT`, `SERIAL_PORT_2` or `SERIAL_PORT_3`). Marlink finds its baud rate and remembers it. You can also choose one in the Settings of the dashboard.
@@ -84,7 +84,19 @@ You get the temperatures and controls for them, the state, progress, start and f
 
 Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
 
-## WiFi SD cards
+## ESP8266 modules (experimental)
+
+The small and cheap WiFi modules, such as the ESP-01S, ESP-07 and ESP-12, can do almost the same as the ESP32: the dashboard, printing from your slicer, and Home Assistant. They need 1 MB of flash.
+
+**I have not tested it on a real printer yet**, only with a pretend one on the serial port of an ESP8266. What is different:
+
+- Uploads go over serial only: 2 MB took 22 s at 1 Mbaud, and 700 KB took 28 s at 250000 baud.
+- It lists up to 64 files.
+- It cannot go back to the previous version by itself after a bad update.
+
+Write `marlink-esp8266-module.bin` at address `0x0`, with a 3.3 V USB to serial adapter on TX, RX and GND, and GPIO0 connected to GND while the module starts. Then go on with step 4 of the [installation](#install). The same file is for [updates](#update).
+
+## WiFi SD cards (experimental)
 
 Marlink also runs on the BIGTREETECH TF Cloud V1.0, an ESP8266 with an SD card that goes into the printer's SD slot. Upload from the dashboard, from your slicer, or open the card as a network drive at `http://marlink-sd.local/sd`.
 
@@ -98,7 +110,7 @@ It has no connection to Marlin, so it only handles files: no temperatures, no co
 
 Measured with a WiFi signal of -70 dBm. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
 
-There is no ready-made firmware for it yet. Build it with `bun run build:esp8266`, and flash it over USB outside of the printer: hold BOOT, press and release RST, then release BOOT.
+Flash it over USB, outside of the printer: hold BOOT, press and release RST, then release BOOT, and write `marlink-btt-tf-cloud.bin` at address `0x0`. Unplug it and plug it in again, join the WiFi network **marlink-sd**, and choose your own network on the page that opens. The same file is for [updates](#update), at `http://marlink-sd.local/update`. It cannot go back to the previous version by itself after a bad one.
 
 ## Good to have in Marlin
 
@@ -137,29 +149,31 @@ curl --data-binary @marlink-btt-esp32u-update.bin http://marlink.local/update
 
 [`firmware/Configuration.h`](firmware/Configuration.h) has the few options there are: choose the `BOARD`, and the pins come with it. Your own values, such as your WiFi network, can go in `firmware/Configuration_local.h`, which git ignores.
 
-You need [Bun](https://bun.sh) and a C++ compiler. For the ESP32 firmware, also [PlatformIO](https://platformio.org).
+You need [Bun](https://bun.sh) and a C++ compiler. For the firmware, also [PlatformIO](https://platformio.org).
 
 ```sh
 bun install
 bun dev              # the web UI with the real core and a pretend printer, no hardware needed
 bun run check        # format, lint, types, tests, size of the web UI
 bun run build:esp32  # the ESP32 firmware. With "-t upload" it also flashes it over USB
+bun run build:esp8266  # the firmware for ESP8266 modules, and the one for WiFi SD cards
 ```
 
-| Folder            | What is in it                                                    |
-| ----------------- | ---------------------------------------------------------------- |
-| `protocol/`       | What the firmware and the web UI say to each other, defined once |
-| `web/`            | The web UI (Solid), built into one HTML file inside the firmware |
-| `firmware/core/`  | Everything about Marlin, in portable C++                         |
-| `firmware/esp32/` | WiFi, web server and serial port of the ESP32                    |
-| `firmware/host/`  | The core as a program for your computer                          |
-| `dev/`            | The development server and the pretend printer                   |
+| Folder              | What is in it                                                                 |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `protocol/`         | What the firmware and the web UI say to each other, defined once              |
+| `web/`              | The web UI (Solid), built into one HTML file inside the firmware              |
+| `firmware/core/`    | Everything about Marlin, in portable C++                                      |
+| `firmware/esp32/`   | WiFi, web server and serial port of the ESP32                                 |
+| `firmware/esp8266/` | The same for the ESP8266, with `module/` and `sd-card/` for what is different |
+| `firmware/host/`    | The core as a program for your computer                                       |
+| `dev/`              | The development server and the pretend printer                                |
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 
 ## Pending
 
-- **ESP8266 modules** connected to Marlin, the same firmware for the small and cheap ones.
+- **ESP8266 modules** and the **TF Cloud** in a real printer: tell me if you try one.
 - **More WiFi SD cards**, such as the FYSETC SD-WIFI.
 - **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. Pull requests for deflate and SPI come after them.
 - **More mainboards.** SPI and the highest baud rates work on the STM32H7 for now. Other chips can do it too, that part is not written yet.

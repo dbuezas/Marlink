@@ -3,7 +3,7 @@
 # byte of an upload may read a constant.
 Import("env")
 
-IN_FLASH = "*esp8266/*.cpp.o *libESP8266SdFat.a:upcase.cpp.o *libESP8266mDNS.a: *libstdc++.a:"
+IN_FLASH = "*esp8266/*.cpp.o *esp8266/*/*.cpp.o *core/*.cpp.o *libESP8266SdFat.a:upcase.cpp.o *libESP8266mDNS.a: *libstdc++.a:"
 
 
 def patch(target, source, env):

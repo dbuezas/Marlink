@@ -1,4 +1,5 @@
-// Builds the firmware of every board into release/: one file for updates over WiFi, one for a new board over USB.
+// Builds the firmware of every board into release/. For the ESP32 one file for updates over WiFi, and one for a new board over
+// USB. For the ESP8266 the same file does both.
 import { mkdir, readFile } from "node:fs/promises";
 import { $ } from "bun";
 
@@ -39,3 +40,13 @@ for (const [, board] of boards) {
   for (const { at, data } of files) image.set(data, at);
   await Bun.write(`${name}-usb.bin`, image);
 }
+
+await $`bun run build:esp8266`.cwd(root);
+for (const [environment, name] of [
+  ["esp8266-module", "marlink-esp8266-module"],
+  ["esp8266-sd-card", "marlink-btt-tf-cloud"],
+])
+  await Bun.write(
+    `${root}/release/${name}.bin`,
+    Bun.file(`${root}/firmware/.pio/build/${environment}/firmware.bin`),
+  );

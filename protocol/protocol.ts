@@ -75,6 +75,15 @@ export const fileFields = {
   size: count,
 } as const satisfies Fields;
 
+/** A WiFi network in reach, for the first setup: GET /networks. */
+export const networkFields = {
+  name: text(32),
+  /** In percent. */
+  signal: count,
+  /** It asks for a password. */
+  secure: flag,
+} as const satisfies Fields;
+
 /** UI to firmware, as text: the command, a space, its argument. */
 export const commands = [
   "gcode", // lines of G-code
@@ -90,6 +99,8 @@ export const commands = [
 
 export type State = Values<typeof stateFields>;
 export type PrinterFile = Values<typeof fileFields>;
+/** The answer to GET /networks, the strongest first. The device is also the name of its own network. */
+export type Networks = { device: string; networks: Values<typeof networkFields>[] };
 export type Command = (typeof commands)[number];
 /** Firmware to UI, as JSON: exactly one of these keys. */
 export type Message = { state: State } | { files: PrinterFile[] } | { log: string };

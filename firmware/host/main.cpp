@@ -4,9 +4,11 @@
 //        U start an upload (name, size, 1 to print it, first bytes in hex), D a block of it in hex, E its end, X cancel it
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //        H a request of OctoPrint's API: method, path, body
+//        A a DNS question in hex, L networks: name, dBm, 1 if secure, and so on
 //   out: S serial data, B broadcast, R baud rate, W wifi settings, K baud settings to keep: fixed, last
 //        P a packet in hex, Q the same by SPI, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
 //        H the response: status, body
+//        A the DNS answer in hex, L the networks for the page
 //        M the file found: name, print, size of the last read, contents in hex
 #include <iostream>
 #include <utility>
@@ -14,6 +16,7 @@
 #include "../core/marlink.hpp"
 #include "../core/multipart.hpp"
 #include "../core/octoprint.hpp"
+#include "../core/portal.hpp"
 
 static std::string escape(std::string_view text) {
   std::string out;
@@ -131,6 +134,24 @@ int main(int argc, char **argv) {
         const auto response =
             marlink::octoprint(core, data.substr(0, path), data.substr(path + 1, body - path - 1), data.substr(body + 1));
         Host::frame('H', std::to_string(response.status) + "\n" + response.json);
+        break;
+      }
+      case 'A': {
+        std::string packet = fromHex(data);
+        const size_t asked = packet.size();
+        packet.resize(512);
+        auto *bytes = reinterpret_cast<uint8_t *>(packet.data());
+        Host::frame('A', toHex(bytes, marlink::answerDns(bytes, asked, packet.size(), {192, 168, 4, 1})));
+        break;
+      }
+      case 'L': {
+        marlink::Networks networks;
+        for (size_t at = 0; at < data.size();) {
+          const size_t rssi = data.find('\n', at) + 1, secure = data.find('\n', rssi) + 1;
+          networks.add(data.substr(at, rssi - at - 1), std::stoi(data.substr(rssi)), data[secure] == '1');
+          at = secure + 2;
+        }
+        Host::frame('L', networks.json("marlink"));
         break;
       }
       case 'M': Host::frame('M', parseMultipart(data)); break;

@@ -40,3 +40,4 @@ jobs:
       - run: bun run build:esp32
         env:
           PLATFORMIO_BUILD_FLAGS: -DBOARD=BOARD_ESP32_DEVKIT
+      - run: bun run build:esp8266

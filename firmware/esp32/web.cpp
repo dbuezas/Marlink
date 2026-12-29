@@ -23,6 +23,7 @@
 #include "guard.hpp"
 #include "lwip/sockets.h"
 #include "printer.hpp"
+#include "wifi.hpp"
 
 namespace web {
 
@@ -72,6 +73,19 @@ static esp_err_t socket(httpd_req_t *request) {
     if (const auto error = httpd_ws_recv_frame(request, &frame, frame.len); error != ESP_OK) return error;
   if (frame.type == HTTPD_WS_TYPE_TEXT) printer::clientMessage(std::move(text));
   return ESP_OK;
+}
+
+static esp_err_t networks(httpd_req_t *request) {
+  httpd_resp_set_type(request, "application/json");
+  return httpd_resp_send(request, wifi::networks().data(), wifi::networks().size());
+}
+
+// Phones ask for some page of their own to see whether there is internet. During the first setup this leads them to mine.
+static esp_err_t notFound(httpd_req_t *request, httpd_err_code_t error) {
+  if (wifi::networks().empty()) return httpd_resp_send_err(request, error, "Not here");
+  httpd_resp_set_status(request, "302 Found");
+  httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
+  return httpd_resp_send(request, nullptr, 0);
 }
 
 // How the device itself is doing.
@@ -344,6 +358,8 @@ void start() {
   route("/", HTTP_GET, page);
   route("/ws", HTTP_GET, socket, true);
   route("/device", HTTP_GET, device);
+  route("/networks", HTTP_GET, networks);
+  httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, notFound);
   route("/update", HTTP_POST, update);
   route("/upload", HTTP_POST, upload);
   route("/api/files/local", HTTP_POST, upload);

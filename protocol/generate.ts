@@ -7,6 +7,7 @@ import {
   type Field,
   type Fields,
   fileFields,
+  networkFields,
   stateFields,
 } from "./protocol.ts";
 
@@ -73,6 +74,8 @@ inline constexpr uint32_t BAUD_RATES[] = {${baudRates.join(", ")}};
 ${structOf("State", stateFields)}
 
 ${structOf("File", fileFields)}
+
+${structOf("Network", networkFields)}
 
 enum class Command : uint8_t { ${commands.join(", ")}, unknown };
 inline Command commandNamed(std::string_view name) {

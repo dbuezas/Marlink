@@ -6,7 +6,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "generated/protocol.hpp"
 #include "text_upload.hpp"
@@ -47,8 +46,8 @@ class Marlink : private Upload::Port {
   void cancelUpload(std::string_view reason);
   Upload &upload() { return *upload_; }
 
-  // The state as everybody sees it.
-  State shown() const;
+  // The state as everybody sees it. It holds until the next call.
+  const State &shown();
   std::string deviceId() { return platform_.deviceId(); }
 
   // Call it often (every 10 ms or so) with a millisecond clock.
@@ -95,8 +94,21 @@ class Marlink : private Upload::Port {
   Platform &platform_;
   uint32_t now_ = 0;
 
-  State state_;  // what the printer says. publish() adds the upload
-  std::vector<File> files_;
+  State state_;  // what the printer says
+  State shown_;  // with the upload added. It lives here because the stack of a small chip has no room for it
+  // A File has room for the longest names, which most do not need.
+  struct Listed {
+    std::string path, name;
+    uint32_t size;
+    void write(Json &json) const {
+      static File file;  // too big for a small stack
+      file.path = path;
+      file.name = name;
+      file.size = size;
+      file.write(json);
+    }
+  };
+  std::deque<Listed> files_;
 
   // Serial: one line at a time, the next one after Marlin's "ok".
   std::string partial_;

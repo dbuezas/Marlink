@@ -74,6 +74,9 @@ inline std::string decode(std::string_view text) {
   return decoded;
 }
 
+// What to do while a request waits for data. Whoever talks to a printer cannot stop for that.
+inline void (*meanwhile)() = [] { yield(); };
+
 struct Request {
   WiFiClient client;
   std::string method, path, query, headers;
@@ -119,18 +122,18 @@ struct Request {
     std::string head = "HTTP/1.1 " + std::string(status) + "\r\nContent-Type: " + type + "\r\nContent-Length: " +
                        std::to_string(body.size()) + "\r\nConnection: close\r\n" + more + "\r\n";
     client.write(head.data(), head.size());
+    std::string piece(std::min<size_t>(body.size(), 1024), '\0');  // not on the stack, which has only 4 KB
     for (size_t at = 0; at < body.size();) {  // from flash, in pieces that RAM can hold
-      char piece[1024];
-      const size_t count = std::min(sizeof piece, body.size() - at);
-      memcpy_P(piece, body.data() + at, count);
-      if (client.write(piece, count) != count) return;
+      const size_t count = std::min(piece.size(), body.size() - at);
+      memcpy_P(piece.data(), body.data() + at, count);
+      if (client.write(piece.data(), count) != count) return;
       at += count;
     }
   }
 
  private:
   bool wait() {
-    for (const uint32_t since = millis(); !client.available(); yield()) {
+    for (const uint32_t since = millis(); !client.available(); meanwhile()) {
       if (!client.connected() || millis() - since > PATIENCE_MS) return false;
       widen(client);
     }

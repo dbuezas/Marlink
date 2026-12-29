@@ -184,7 +184,7 @@ Response octoprint(Marlink &core, std::string_view method, std::string_view path
     if (path == "/api/settings") return {200, settings(core.deviceId()), ""};
     if (path == "/api/job") return {200, job(core.shown()), ""};
     if (path == "/api/printer") {
-      const auto state = core.shown();
+      const State &state = core.shown();
       if (!state.connected) return {409, R"({"error":"Printer is not operational"})", ""};
       return {200, printer(state), ""};
     }

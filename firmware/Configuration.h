@@ -16,7 +16,13 @@
 #endif
 
 // http://marlink.local, and the name of the WiFi network it opens while it has none to join.
+#ifndef DEVICE_NAME
 #define DEVICE_NAME "marlink"
+#endif
 
-// Files listed from the SD card. Each takes about 280 bytes of RAM.
+// Files listed from the SD card. Each takes some 130 bytes of RAM, and as much again while the list is sent.
+#ifdef ESP8266
+#define MAX_FILES 64
+#else
 #define MAX_FILES 128
+#endif

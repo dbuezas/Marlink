@@ -5,14 +5,17 @@
 #include <cstring>
 
 #include "../Configuration.h"
+#include "../core/portal.hpp"
 #include "esp_event.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "guard.hpp"
+#include "lwip/sockets.h"
 #include "mdns.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -69,6 +72,39 @@ static bool builtIn([[maybe_unused]] wifi_config_t &config) {
 #endif
 }
 
+static std::string inReach;
+const std::string &networks() { return inReach; }
+
+static void findNetworks() {
+  marlink::Networks networks;
+  uint16_t count = 0;
+  if (esp_wifi_scan_start(nullptr, true) == ESP_OK) esp_wifi_scan_get_ap_num(&count);
+  std::vector<wifi_ap_record_t> found(std::min<uint16_t>(count, 32));
+  count = found.size();
+  if (count && esp_wifi_scan_get_ap_records(&count, found.data()) == ESP_OK)
+    for (const auto &ap : found)
+      networks.add(reinterpret_cast<const char *>(ap.ssid), ap.rssi, ap.authmode != WIFI_AUTH_OPEN);
+  inReach = networks.json(DEVICE_NAME);
+}
+
+// Every name leads here, so phones open the page by themselves.
+static void answerNames(void *) {
+  const int port = socket(AF_INET, SOCK_DGRAM, 0);
+  sockaddr_in address = {};
+  address.sin_family = AF_INET;
+  address.sin_port = htons(53);
+  bind(port, reinterpret_cast<sockaddr *>(&address), sizeof address);
+  static uint8_t packet[512];
+  for (;;) {
+    sockaddr_in from;
+    socklen_t length = sizeof from;
+    const int got = recvfrom(port, packet, sizeof packet, 0, reinterpret_cast<sockaddr *>(&from), &length);
+    if (got < 0) vTaskDelay(pdMS_TO_TICKS(100));
+    const size_t size = marlink::answerDns(packet, std::max(got, 0), sizeof packet, {192, 168, 4, 1});
+    if (size) sendto(port, packet, size, 0, reinterpret_cast<sockaddr *>(&from), length);
+  }
+}
+
 bool start() {
   esp_err_t error = nvs_flash_init();
   if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -95,6 +131,9 @@ bool start() {
   if (setup) {
     esp_netif_create_default_wifi_ap();
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    findNetworks();
+    ESP_ERROR_CHECK(esp_wifi_stop());
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     config = {};
     copy(config.ap.ssid, DEVICE_NAME);
@@ -102,6 +141,7 @@ bool start() {
     config.ap.authmode = WIFI_AUTH_OPEN;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
     ESP_ERROR_CHECK(esp_wifi_start());
+    xTaskCreate(answerNames, "names", 3072, nullptr, 4, nullptr);
     isOnline = true;
   } else {
     auto *station = esp_netif_create_default_wifi_sta();
@@ -128,8 +168,18 @@ void configure(std::string_view name, std::string_view password) {
   copy(config.sta.password, password);
   // APSTA: the settings of a station can only be set while there is one.
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
-  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
-  if (esp_wifi_set_config(WIFI_IF_STA, &config) != ESP_OK) return;
+  static const EventGroupHandle_t joined = xEventGroupCreate();
+  const auto onJoined = [](void *, esp_event_base_t, int32_t, void *) { xEventGroupSetBits(joined, 1); };
+  const auto onRefused = [](void *, esp_event_base_t, int32_t, void *) { esp_wifi_connect(); };  // the first try often fails
+  esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, onJoined, nullptr);
+  esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, onRefused, nullptr);
+  if (esp_wifi_set_config(WIFI_IF_STA, &config) == ESP_OK) {
+    esp_wifi_connect();
+    if (xEventGroupWaitBits(joined, 1, pdFALSE, pdFALSE, pdMS_TO_TICKS(15000))) {
+      ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
+      ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &config));
+    }
+  }
   vTaskDelay(pdMS_TO_TICKS(500));  // let the browser get its last answers
   esp_restart();
 }

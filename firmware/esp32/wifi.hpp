@@ -9,6 +9,8 @@ bool start();
 bool online();
 // Made from the MAC address, in the form of a UUID.
 std::string deviceId();
-// Saves the network and restarts.
+// While its own network is open: the networks in reach, as JSON for the page. Empty: it is not.
+const std::string &networks();
+// Joins the network and saves it if that works, and restarts in any case: with a wrong password its own network is back.
 void configure(std::string_view name, std::string_view password);
 }  // namespace wifi

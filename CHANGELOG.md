@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- The first setup opens by itself on your phone, and lists the WiFi networks in reach with their signal. With a wrong password it asks again.
+- New, experimental: a version for ESP8266 modules such as the ESP-01S, with the dashboard, printing from the slicer and Home Assistant. I have tested it only with a pretend printer.
+- The version for WiFi SD cards (BIGTREETECH TF Cloud V1.0) is now ready to download, also experimental: I have not tested it inside a printer yet. It has more free RAM, does not restart any more when several dashboards are open, and opens at once from a Mac.
+- The list of files takes less RAM.
+
 ## 0.2.0
 
 - The dashboard takes several files at once and whole folders, and says why an upload failed.

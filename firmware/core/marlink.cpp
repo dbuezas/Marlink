@@ -288,7 +288,7 @@ void Marlink::parseFile(std::string_view line) {
   file.size = toCount(rest.substr(0, digits));
   const auto longName = digits == rest.npos ? std::string_view{} : trim(rest.substr(digits));
   file.name = longName.empty() ? line.substr(0, space) : longName;
-  files_.push_back(file);
+  files_.push_back({std::string(file.path), std::string(file.name), file.size});
 }
 
 void Marlink::parseIdentity(std::string_view line) {
@@ -523,8 +523,9 @@ void Marlink::publishFiles() {
   platform_.broadcast(json.str());
 }
 
-State Marlink::shown() const {
-  State shown = state_;
+const State &Marlink::shown() {
+  State &shown = shown_;
+  shown = state_;
   shown.baud.rate = baudRate_;
   shown.baud.automatic = !baud_.fixed;
   auto &job = shown.job;
@@ -538,7 +539,7 @@ State Marlink::shown() const {
     if (job.file.empty()) {
       job.file = openedFile_;
       for (const auto &file : files_)
-        if (std::string_view(file.path) == openedFile_) job.file = file.name;
+        if (file.path == openedFile_) job.file = file.name;
     }
     job.elapsed = printingMs_ / 1000;
     job.speed = speed_;

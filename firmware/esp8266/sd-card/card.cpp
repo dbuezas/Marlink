@@ -1,6 +1,6 @@
 #include "card.hpp"
 
-#include "code_memory.hpp"
+#include "../code_memory.hpp"
 
 #include <Arduino.h>
 #include <SPI.h>
