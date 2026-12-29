@@ -91,6 +91,7 @@ class Marlink : private Upload::Port {
   void useBaudRate(uint32_t rate);
   uint32_t nextBaudRate();
   void chooseBaudRate(std::string_view choice);
+  void endJob(State::Last::Result result);
   void forgetPrinter();
   void onAcknowledged(const std::string &gcode);
   void log(char direction, std::string_view line);
