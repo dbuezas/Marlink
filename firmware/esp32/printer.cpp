@@ -237,7 +237,8 @@ void start(bool setup) {
   }
   platform.spi.start();
   startSerial();
-  xTaskCreatePinnedToCore(coreTask, "core", 8192, setup ? &inbox : nullptr, 6, nullptr, 1);
+  // The stacks here and in the other files: about twice what /device says that they use at most.
+  xTaskCreatePinnedToCore(coreTask, "core", 5120, setup ? &inbox : nullptr, 6, nullptr, 1);
 }
 
 void clientConnected() {

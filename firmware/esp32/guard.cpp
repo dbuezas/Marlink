@@ -50,7 +50,7 @@ static void watch(void *) {
   }
 }
 
-void start() { xTaskCreate(watch, "guard", 4096, nullptr, 10, nullptr); }
+void start() { xTaskCreate(watch, "guard", 2560, nullptr, 10, nullptr); }
 void served() { reached = true; }
 
 }  // namespace guard
