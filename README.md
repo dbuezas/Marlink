@@ -149,6 +149,8 @@ With the `-update.bin` file of your board, over WiFi:
 curl --data-binary @marlink-btt-esp32u-update.bin http://marlink.local/update
 ```
 
+If an ESP32 restarted by itself, or went back to the previous version, `http://marlink.local/before` shows why, and the last lines between Marlink and the printer. It forgets them without power.
+
 ## Build it yourself
 
 [`firmware/Configuration.h`](firmware/Configuration.h) has the few options there are: choose the `BOARD`, and the pins come with it. Your own values, such as your WiFi network, can go in `firmware/Configuration_local.h`, which git ignores.
