@@ -63,6 +63,7 @@ void receive(Request &request, Save save);
 template <class Save>
 void device::receive(Request &request, Save save) {
   const uint32_t start = millis();
+  request.patience = marlink::UPLOAD_PATIENCE_MS;
   const bool print = request.value("print") == "1";
   const uint32_t atMost = request.left;  // before the form is read: that takes the first part of the file with it
   auto body = [&request](char *to, size_t size) { return request.read(to, size); };
@@ -80,5 +81,6 @@ void device::receive(Request &request, Save save) {
     error = form->findFile() ? save(form->filename, atMost, form->print, [&](char *to, size_t size) { return form->read(to, size); })
                              : "There is no file in the request";
   }
+  request.patience = PATIENCE_MS;
   answerUpload(request, error, millis() - start);
 }

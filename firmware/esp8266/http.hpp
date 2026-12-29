@@ -120,6 +120,7 @@ struct Request {
   bool chunked = false;  // the body comes in chunks, each with its size before it
   bool reusable = false;  // the client would send its next request over the same connection
   bool kept = false;      // and it was told that it can
+  uint32_t patience = PATIENCE_MS;  // for the next data of the body
 
   // For an answer whose size the client knows. Returns the header that says whether the connection stays open.
   const char *connection() {
@@ -178,7 +179,7 @@ struct Request {
  private:
   bool wait() {
     for (const uint32_t since = millis(); !client.available(); meanwhile()) {
-      if (!client.connected() || millis() - since > PATIENCE_MS) return false;
+      if (!client.connected() || millis() - since > patience) return false;
       widen(client);
     }
     return true;

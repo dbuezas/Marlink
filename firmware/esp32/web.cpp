@@ -200,7 +200,6 @@ static std::string pass(const std::string &name, size_t size, const bool &print,
     block->size = std::exchange(extra, 0);
     while (more && block->size < blockSize) {
       const int got = read(reinterpret_cast<char *>(block->data()) + block->size, blockSize - block->size);
-      if (got == HTTPD_SOCK_ERR_TIMEOUT && block->size) break;  // a slow client: pass on what there is
       if (got < 0) {
         printer::add(block);
         printer::cancelUpload("The connection was lost");
@@ -218,7 +217,10 @@ static std::string pass(const std::string &name, size_t size, const bool &print,
 static std::string receiveUpload(httpd_req_t *request) {
   auto body = [request, left = request->content_len](char *to, size_t size) mutable {
     if (!left) return 0;
-    const int got = httpd_req_recv(request, to, std::min(size, left));
+    const int64_t since = esp_timer_get_time();
+    int got;
+    do got = httpd_req_recv(request, to, std::min(size, left));  // waits for 5 s
+    while (got == HTTPD_SOCK_ERR_TIMEOUT && esp_timer_get_time() - since < marlink::UPLOAD_PATIENCE_MS * 1000LL);
     if (got > 0) left -= got;
     return got ? got : HTTPD_SOCK_ERR_FAIL;  // the client closed the connection too early
   };
