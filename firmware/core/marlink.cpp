@@ -147,6 +147,7 @@ void Marlink::onLine(std::string_view line) {
   const bool heating = contains(line, " W:");
   if (startsWith(line, "echo:busy") || heating) aliveAt_ = now_;
   followPrompt(line);
+  if (startsWith(line, "echo:busy")) askToGoOn(startsWith(line, "echo:busy: paused for user"));
   // Marlin reads no other command while it waits, for example with the head parked after M25. So answer its questions,
   // as often as it asks, while a command that needs an end of the wait is queued.
   const bool forUser =
@@ -347,7 +348,22 @@ void Marlink::followPrompt(std::string_view line) {
     // Marlin does not wait for these: a mere message, and a pause, which has its own button here.
     const auto &buttons = asking_.buttons;
     const std::string_view only = buttons.size == 1 ? buttons.items[0].name : std::string_view{};
-    if (only != "Dismiss" && only != "Resume") state_.question = asking_;
+    if (only != "Dismiss" && only != "Resume") {
+      state_.question = asking_;
+      ownQuestion_ = false;
+    }
+  }
+}
+
+// Without HOST_PROMPT_SUPPORT, Marlin only says that it waits, and not for what.
+void Marlink::askToGoOn(bool waits) {
+  auto &question = state_.question;
+  if (!waits) {
+    if (ownQuestion_) question = {};
+  } else if (!question.buttons.size && state_.job.status != State::Job::Status::paused) {  // then there is "Resume"
+    question.text = "The printer waits for you";
+    question.buttons.add()->name = "Continue";
+    ownQuestion_ = true;
   }
 }
 
@@ -363,7 +379,7 @@ void Marlink::answer(std::string_view name) {
   for (size_t i = 0; i < buttons.size; i++) {
     if (buttons.items[i].name != name) continue;
     state_.question = {};
-    return send("M876 S" + std::to_string(i));
+    return send(ownQuestion_ ? "M108" : "M876 S" + std::to_string(i));
   }
 }
 

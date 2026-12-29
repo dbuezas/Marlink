@@ -109,6 +109,23 @@ test("asks what Marlin asks, and passes on the answer", async () => {
   expect(seen.sent.filter((line) => line.startsWith("M876"))).toEqual(["M876 S0", "M876 S1"]);
 });
 
+test("offers to go on when Marlin waits and does not say for what", async () => {
+  const { core, seen, printer, until } = setUp();
+  const buttons = () => seen.state?.question.buttons.map(({ name }) => name).join();
+  printer.marlin.parks = "silently";
+  printer.marlin.hostActions = false;
+  await until(() => seen.files);
+  core.client("print PARTS/BRACK~1.GCO");
+  await until(() => job(seen) === "printing");
+  core.client("pause");
+  await until(() => buttons() === "Continue", 5);
+  expect(printer.marlin.isPrinting).toBe(false);
+  core.client("answer Continue");
+  await until(() => printer.marlin.isPrinting && buttons() === "", 5);
+  expect(seen.sent.filter((line) => /M108|M876/.test(line))).toEqual(["M108"]);
+  await expect(until(() => buttons() !== "", 10)).rejects.toThrow("Not within");
+});
+
 test("a question answered at the printer goes away", async () => {
   const { seen, printer, until } = setUp();
   await until(() => seen.files);
