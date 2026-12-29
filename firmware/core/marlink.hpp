@@ -1,12 +1,12 @@
 // Everything Marlink knows about a Marlin printer, without any platform code.
 // Not thread safe: the platform calls it from one task.
 #pragma once
-#include <deque>
 #include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
 
+#include "file_list.hpp"
 #include "generated/protocol.hpp"
 #include "text_upload.hpp"
 #include "upload.hpp"
@@ -101,19 +101,7 @@ class Marlink : private Upload::Port {
 
   State state_;  // what the printer says
   State shown_;  // with the upload added. It lives here because the stack of a small chip has no room for it
-  // A File has room for the longest names, which most do not need.
-  struct Listed {
-    std::string path, name;
-    uint32_t size;
-    void write(Json &json) const {
-      static File file;  // too big for a small stack
-      file.path = path;
-      file.name = name;
-      file.size = size;
-      file.write(json);
-    }
-  };
-  std::deque<Listed> files_;
+  FileList files_;
 
   // Serial: one line at a time, the next one after Marlin's "ok".
   std::string partial_;

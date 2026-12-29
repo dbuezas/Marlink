@@ -17,6 +17,9 @@ constexpr uint32_t PUBLISH_MS = 250;
 constexpr size_t MAX_LINE = 512;
 constexpr size_t MAX_QUEUE = 64;
 
+// For whoever goes through the list of files, one at a time. Too big for the stack of a small chip.
+File file;
+
 bool startsWith(std::string_view text, std::string_view start) { return text.substr(0, start.size()) == start; }
 bool contains(std::string_view text, std::string_view part) { return text.find(part) != text.npos; }
 
@@ -296,12 +299,11 @@ void Marlink::parseFile(std::string_view line) {
   auto rest = trim(line.substr(space));
   const size_t digits = rest.find_first_not_of("0123456789");
   if (!digits || rest.empty()) return;
-  File file;
   file.path = line.substr(0, space);
   file.size = toCount(rest.substr(0, digits));
   const auto longName = digits == rest.npos ? std::string_view{} : trim(rest.substr(digits));
   file.name = longName.empty() ? line.substr(0, space) : longName;
-  files_.push_back({std::string(file.path), std::string(file.name), file.size});
+  files_.add(file);
 }
 
 void Marlink::parseIdentity(std::string_view line) {
@@ -587,6 +589,7 @@ void Marlink::log(char direction, std::string_view line) {
 // In parts, because a small chip has no room for all of it at once. Each fits into a network packet.
 void Marlink::publishFiles() {
   constexpr size_t PART = 1000;
+  FileList::Reader reader(files_);
   size_t at = 0;
   do {
     Json json;
@@ -597,7 +600,7 @@ void Marlink::publishFiles() {
     json.value(uint32_t(files_.size()));
     json.key("files");
     json.open('[');
-    while (at < files_.size() && json.str().size() < PART) json.item(files_[at++]);
+    for (; json.str().size() < PART && reader.next(file); at++) json.item(file);
     json.close(']');
     json.close('}');
     platform_.broadcast(json.str());
@@ -619,8 +622,11 @@ const State &Marlink::shown() {
     // Marlin says the name only once the print is on its way, after homing and heating.
     if (job.file.empty()) {
       job.file = openedFile_;
-      for (const auto &file : files_)
-        if (file.path == openedFile_) job.file = file.name;
+      for (FileList::Reader reader(files_); reader.next(file);)
+        if (file.path == openedFile_) {
+          job.file = file.name;
+          break;
+        }
     }
     job.elapsed = printingMs_ / 1000;
     job.speed = speed_;
