@@ -257,7 +257,7 @@ void serve(WiFiClient client) {
   if (path == "/ws") return openDashboard(request);
   if (request.method == "POST" && foreign(request))
     request.answer("400 Bad Request", "text/plain", "Not from this page");
-  else if (version.serve(request)) {
+  else if (!setup && version.serve(request)) {  // in setup only the WiFi form: the DNS writes into the buffer of an upload
   } else if (request.method == "POST" && path == "/update")
     update(request);
   else if (request.method == "GET" && path == "/")
