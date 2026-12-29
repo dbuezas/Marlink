@@ -65,6 +65,15 @@ export const stateFields = {
     /** Print speed in percent, as set with M220 or at the printer. 0: not known. */
     speed: count,
   }),
+  /** Why Marlin halted, in its own words. It does nothing any more until it is restarted. */
+  halted: text(100),
+  /** The last print that Marlink saw end. */
+  last: group({
+    file: text(128),
+    result: choice("none", "finished", "cancelled", "failed"),
+    /** Seconds, without pauses. 0: not known. */
+    elapsed: count,
+  }),
   /** Marlin waits until somebody answers this (its HOST_PROMPT_SUPPORT), here or at the printer. No buttons: no question. */
   question: group({ text: text(64), buttons: list(4, { name: text(32) }) }),
 } as const satisfies Fields;

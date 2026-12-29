@@ -10,6 +10,13 @@ const NAMES = {
   uploading: "Uploading to the SD card",
 } satisfies Record<State["job"]["status"], string>;
 
+const RESULTS = {
+  none: "",
+  finished: "finished",
+  cancelled: "was cancelled",
+  failed: "failed",
+} satisfies Record<State["last"]["result"], string>;
+
 const SPEEDS = [25, 50, 75, 100, 125, 150, 200, 300];
 
 function duration(seconds: number): string {
@@ -21,6 +28,27 @@ const ANSWERS: Record<string, string> = {
   PurgeMore: "Purge more",
   DisableRunout: "Turn off the filament sensor and continue",
 };
+
+/** Marlin does nothing any more, for example because a heater did not work. */
+export function Halted(props: { reason: string }): JSX.Element {
+  return (
+    <section class="wide">
+      <h2 class="problem">The printer stopped: {props.reason}</h2>
+      <p>Find out why before you turn it off and on again, or press its reset button.</p>
+    </section>
+  );
+}
+
+function Last(props: { last: State["last"] }): JSX.Element {
+  return (
+    <Show when={props.last.result !== "none"}>
+      <p class="muted">
+        {props.last.file || "The last print"} {RESULTS[props.last.result]}
+        <Show when={props.last.elapsed > 0}> after {duration(props.last.elapsed)}</Show>
+      </p>
+    </Show>
+  );
+}
 
 /** What Marlin asks, with the buttons it offers. */
 export function Question(props: { question: State["question"] }): JSX.Element {
@@ -47,6 +75,7 @@ export function Job(props: {
   job: State["job"];
   card: boolean;
   question: State["question"];
+  last: State["last"];
 }): JSX.Element {
   const percent = () => (props.job.total ? (100 * props.job.done) / props.job.total : 0);
   // It cannot answer a question that has no "Continue".
@@ -56,7 +85,15 @@ export function Job(props: {
   };
   return (
     <section class="wide">
-      <Show when={props.job.status !== "none"} fallback={<h2>Ready. Pick a file to print.</h2>}>
+      <Show
+        when={props.job.status !== "none"}
+        fallback={
+          <>
+            <h2>Ready. Pick a file to print.</h2>
+            <Last last={props.last} />
+          </>
+        }
+      >
         <div class="row">
           <h2>{props.job.file || "Printing"}</h2>
           <strong>{percent().toFixed(1)}%</strong>
