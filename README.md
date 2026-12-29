@@ -66,6 +66,17 @@ Home Assistant finds Marlink by itself, as **OctoPrint**: open Settings > Device
 
 You get the temperatures and controls for them, the state, progress, start and finish time of the print, and buttons to pause, resume and cancel. Home Assistant asks for them every 30 seconds. The buttons to restart or shut down OctoPrint do nothing.
 
+To send G-code from your own automations, add this to `configuration.yaml`, and call `rest_command.printer_gcode` with `gcode: M106 S255`. **It does what you tell it, also during a print**, so think of what moves and heats.
+
+```yaml
+rest_command:
+  printer_gcode:
+    url: http://marlink.local/api/printer/command
+    method: post
+    content_type: application/json
+    payload: '{"command": "{{ gcode }}"}'
+```
+
 ## How fast
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
