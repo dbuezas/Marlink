@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -13,6 +12,7 @@
 #include "../core/generated/page.hpp"
 #include "../core/json.hpp"
 #include "../core/multipart.hpp"
+#include "../core/outbox.hpp"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_ota_ops.h"
@@ -371,9 +371,8 @@ void start() {
 
 // Messages on their way to the clients. The server's own queue is short, so one job there sends all of them.
 static std::mutex outboxLock;
-static std::deque<std::string> outbox;
+static marlink::Outbox outbox(16 * 1024);
 static bool sending = false;  // that job is waiting or running
-constexpr size_t MAX_OUTBOX = 300;
 
 static void sendToAll(std::string &text) {
   int sockets[MAX_CLIENTS];
@@ -400,8 +399,7 @@ static void sendOutbox(void *) {
         sending = false;
         return;
       }
-      text = std::move(outbox.front());
-      outbox.pop_front();
+      text = outbox.next();
     }
     sendToAll(text);
   }
@@ -410,7 +408,7 @@ static void sendOutbox(void *) {
 void broadcast(const std::string &text) {
   if (!server) return;
   const std::lock_guard lock(outboxLock);
-  if (outbox.size() < MAX_OUTBOX) outbox.push_back(text);
+  outbox.add(text);
   if (!sending) sending = httpd_queue_work(server, sendOutbox, nullptr) == ESP_OK;
 }
 
