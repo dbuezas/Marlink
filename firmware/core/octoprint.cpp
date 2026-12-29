@@ -7,6 +7,8 @@
 namespace marlink {
 namespace {
 
+constexpr char SPACE[] = " \t\r\n";
+
 using Status = State::Job::Status;
 
 // Marlink has no users: whoever reaches it may use it, so every program gets the same key.
@@ -16,7 +18,6 @@ constexpr char KEY_REQUEST[] = "/plugin/appkeys/request";
 // The value of a key in a small JSON object, quotes removed. Enough for OctoPrint's flat commands.
 std::string_view valueOf(std::string_view json, std::string_view key) {
   const std::string quoted = "\"" + std::string(key) + "\"";
-  constexpr char SPACE[] = " \t\r\n";
   size_t at = 0;
   for (;;) {  // the same word can also be a value: a key has a colon after it
     at = json.find(quoted, at);
@@ -177,6 +178,34 @@ Response setTemperature(Marlink &core, bool bed, std::string_view body) {
   return any ? Response{204, "", ""} : Response{400, R"({"error":"No temperature"})", ""};
 }
 
+// {"command":"M106 S255"} or {"commands":["M106 S255","G28"]}. G-code needs no escaped characters, so none are taken.
+Response sendGcode(Marlink &core, std::string_view body) {
+  if (!core.shown().connected) return {409, R"({"error":"Printer is not operational"})", ""};
+  constexpr std::string_view LIST = "\"commands\"";
+  std::string lines;
+  const auto add = [&lines](std::string_view line) {
+    if (line.find_first_not_of(SPACE) != line.npos) (lines += line) += '\n';
+  };
+  if (body.find('\\') != body.npos) {
+  } else if (const size_t list = body.find(LIST); list != body.npos) {
+    size_t at = body.find_first_not_of(SPACE, list + LIST.size());
+    if (at != body.npos && body[at] == ':') at = body.find_first_not_of(SPACE, at + 1);
+    if (at != body.npos && body[at] == '[') {
+      const auto texts = body.substr(at, body.find(']', at) - at);
+      for (size_t from = 0; (from = texts.find('"', from)) != texts.npos;) {
+        const size_t to = texts.find('"', from + 1);
+        if (to == texts.npos) break;
+        add(texts.substr(from + 1, to - from - 1));
+        from = to + 1;
+      }
+    }
+  } else
+    add(valueOf(body, "command"));
+  if (lines.empty()) return {400, R"({"error":"No G-code"})", ""};
+  core.onClientMessage("gcode " + lines);
+  return {204, "", ""};
+}
+
 }  // namespace
 
 Response octoprint(Marlink &core, std::string_view method, std::string_view path, std::string_view body) {
@@ -198,6 +227,7 @@ Response octoprint(Marlink &core, std::string_view method, std::string_view path
     if (path == "/api/job") return jobCommand(core, body);
     if (path == "/api/printer/bed") return setTemperature(core, true, body);
     if (path == "/api/printer/tool") return setTemperature(core, false, body);
+    if (path == "/api/printer/command") return sendGcode(core, body);
   }
   return {404, R"({"error":"Marlink does not have this part of OctoPrint"})", ""};
 }
