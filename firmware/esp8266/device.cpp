@@ -189,6 +189,12 @@ void describe(Request &request) {
   json.value(ESP.getResetReason().c_str());
   json.key("freeMemory");
   json.value(uint32_t(ESP.getFreeHeap()));
+  json.key("largestFreeBlock");
+  json.value(uint32_t(ESP.getMaxFreeBlockSize()));
+  json.key("fragmentation");  // in percent
+  json.value(uint32_t(ESP.getHeapFragmentation()));
+  json.key("unusedStack");  // of 4096 bytes. At 0 the chip crashes
+  json.value(uint32_t(ESP.getFreeContStack()));
   json.key("signal");
   json.raw(std::to_string(WiFi.RSSI()));
   json.key("connectionLosses");

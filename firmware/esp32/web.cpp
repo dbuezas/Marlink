@@ -14,6 +14,7 @@
 #include "../core/multipart.hpp"
 #include "../core/outbox.hpp"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -22,6 +23,7 @@
 #include "freertos/task.h"
 #include "guard.hpp"
 #include "lwip/sockets.h"
+#include "pins.hpp"
 #include "printer.hpp"
 #include "wifi.hpp"
 
@@ -88,12 +90,32 @@ static esp_err_t notFound(httpd_req_t *request, httpd_err_code_t error) {
   return httpd_resp_send(request, nullptr, 0);
 }
 
+static std::atomic<uint32_t> uploadStackLeft{0};  // of the last upload. 0: none yet
+
+// The bytes of its stack that each task never used. At 0 the chip crashes.
+static void describeStacks(marlink::Json &json) {
+  json.open('{');
+  // Mine that always run, then those of ESP-IDF: the web server, its timers and events, TCP/IP, WiFi and mDNS.
+  for (const auto name : {"core", "guard", "httpd", "esp_timer", "sys_evt", "tiT", "wifi", "mdns"})
+    if (const auto task = xTaskGetHandle(name)) {
+      json.key(name);
+      json.value(uint32_t(uxTaskGetStackHighWaterMark(task)));
+    }
+  if (uploadStackLeft) {
+    json.key("upload");
+    json.value(uploadStackLeft.load());
+  }
+  json.close('}');
+}
+
 // How the device itself is doing.
 static esp_err_t device(httpd_req_t *request) {
   marlink::Json json;
   json.open('{');
   json.key("built");
   json.value(std::string_view(std::string(esp_app_get_description()->date) + " " + esp_app_get_description()->time));
+  json.key("board");
+  json.value(board::NAME);
   json.key("slot");
   json.value(esp_ota_get_running_partition()->label);
   json.key("onTrial");
@@ -106,6 +128,10 @@ static esp_err_t device(httpd_req_t *request) {
   json.value(uint32_t(esp_get_free_heap_size()));
   json.key("leastFreeMemory");
   json.value(uint32_t(esp_get_minimum_free_heap_size()));
+  json.key("largestFreeBlock");  // much less than what is free: it is in pieces
+  json.value(uint32_t(heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT)));
+  json.key("unusedStack");
+  describeStacks(json);
   json.close('}');
   httpd_resp_set_type(request, "application/json");
   guard::served();
@@ -266,6 +292,7 @@ static void uploadTask(void *argument) {
     httpd_sess_trigger_close(server, httpd_req_to_sockfd(request));
   }
   httpd_req_async_handler_complete(request);
+  uploadStackLeft = uxTaskGetStackHighWaterMark(nullptr);
   vTaskDelete(nullptr);
 }
 
