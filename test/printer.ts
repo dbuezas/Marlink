@@ -1,7 +1,7 @@
 import { afterEach } from "bun:test";
 import { type BaudSettings, startCore } from "../dev/core.ts";
 import { FakeMarlin } from "../dev/fake-marlin.ts";
-import type { Message, PrinterFile, State } from "../protocol/protocol.ts";
+import { joinFiles, type Message, type PrinterFile, type State } from "../protocol/protocol.ts";
 
 let running: ReturnType<typeof startCore> | undefined;
 afterEach(() => running?.stop());
@@ -16,12 +16,14 @@ export function setUp({
   const seen = {
     state: undefined as State | undefined,
     files: undefined as PrinterFile[] | undefined,
+    fileParts: [] as number[], // the length of each message
     log: [] as string[],
     sent: [] as string[],
     baudRates: [] as number[],
     keptBaud: undefined as BaudSettings | undefined,
     wifi: undefined as [string, string] | undefined,
   };
+  const join = joinFiles();
   const printer = {
     on,
     spiPackets: 0,
@@ -38,8 +40,10 @@ export function setUp({
       broadcast(json) {
         const message = JSON.parse(json) as Message;
         if ("state" in message) seen.state = message.state;
-        else if ("files" in message) seen.files = message.files;
-        else seen.log.push(message.log);
+        else if ("files" in message) {
+          seen.files = join(message) ?? seen.files;
+          seen.fileParts.push(json.length);
+        } else seen.log.push(message.log);
       },
       packet: (data, spi) => {
         if (spi) printer.spiPackets++;

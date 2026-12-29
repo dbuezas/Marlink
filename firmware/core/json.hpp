@@ -97,11 +97,14 @@ class Json {
   template <class Items>
   void array(const Items &items) {
     open('[');
-    for (const auto &item : items) {
-      separate();
-      value(item);
-    }
+    for (const auto &one : items) item(one);
     close(']');
+  }
+  // One more in an array that is open.
+  template <class T>
+  void item(const T &one) {
+    separate();
+    value(one);
   }
   void raw(std::string_view text) {
     out_ += text;
