@@ -314,7 +314,7 @@ static esp_err_t upload(httpd_req_t *request) {
   if (uploading.exchange(true)) return refuse(request, "Another upload is running");
   httpd_req_t *async;
   if (httpd_req_async_handler_begin(request, &async) == ESP_OK) {
-    if (xTaskCreatePinnedToCore(uploadTask, "upload", 5120, async, 4, nullptr, 1) == pdPASS) return ESP_OK;
+    if (xTaskCreatePinnedToCore(uploadTask, "upload", 4096, async, 4, nullptr, 1) == pdPASS) return ESP_OK;
     httpd_req_async_handler_complete(async);
   }
   uploading = false;
