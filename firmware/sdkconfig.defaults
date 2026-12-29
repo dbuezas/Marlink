@@ -10,7 +10,7 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # so the TCP window decides. Measured for a whole upload: 24 KB 15 Mbit/s, 40 KB 22, 56 KB 26. More than 64 KB needs
 # PSRAM. The window can be full of waiting data: 48 KB of memory stayed free, 37 KB with
 # five dashboards open.
-CONFIG_LWIP_TCP_WND_DEFAULT=57600
+CONFIG_LWIP_TCP_WND_DEFAULT=64800
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 CONFIG_ESP_WIFI_RX_BA_WIN=16
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
