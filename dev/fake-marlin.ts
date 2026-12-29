@@ -281,7 +281,9 @@ export class FakeMarlin {
         out.push("Done saving file.");
       }
     } else if (code === "M30") {
-      this.files = this.files.filter((f) => f.name !== argument);
+      // Like Marlin's: the open file is closed first, and with it a print.
+      this.#finish();
+      this.files = this.files.filter((f) => f.name !== argument && f.path !== argument);
       this.contents.delete(argument);
       out.push(`File deleted:${argument}`);
     } else if (code === "M20")
