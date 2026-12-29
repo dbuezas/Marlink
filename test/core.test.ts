@@ -88,6 +88,36 @@ for (const parks of ["silently", "asking"] as const) {
   });
 }
 
+test("asks what Marlin asks, and passes on the answer", async () => {
+  const { core, seen, printer, until } = setUp();
+  const buttons = () => seen.state?.question.buttons.map(({ name }) => name).join();
+  await until(() => seen.files);
+  core.client("print PARTS/BRACK~1.GCO");
+  await until(() => job(seen) === "printing");
+  printer.marlin.runOut();
+  await until(() => buttons() === "PurgeMore,DisableRunout" && job(seen) === "paused", 5);
+  expect(seen.state?.question.text).toBe("Paused");
+  // Not a button of this question, so nothing is sent.
+  core.client("answer Continue");
+  await expect(until(() => printer.marlin.isPrinting, 5)).rejects.toThrow("Not within");
+  expect(seen.sent.filter((line) => line.startsWith("M876"))).toEqual([]);
+  core.client("answer PurgeMore");
+  await until(() => buttons() === "", 5);
+  await until(() => buttons() === "PurgeMore,DisableRunout", 5);
+  core.client("answer DisableRunout");
+  await until(() => printer.marlin.isPrinting && buttons() === "" && job(seen) === "printing", 5);
+  expect(seen.sent.filter((line) => line.startsWith("M876"))).toEqual(["M876 S0", "M876 S1"]);
+});
+
+test("a question answered at the printer goes away", async () => {
+  const { seen, printer, until } = setUp();
+  await until(() => seen.files);
+  printer.marlin.runOut();
+  await until(() => seen.state?.question.buttons.length === 2, 5);
+  printer.marlin.answerOnScreen();
+  await until(() => seen.state?.question.buttons.length === 0, 5);
+});
+
 for (const emergencyParser of [false, true])
   test(`goes on when a cancel loses the commands behind it, emergency parser ${emergencyParser}`, async () => {
     const { core, seen, printer, until } = setUp();

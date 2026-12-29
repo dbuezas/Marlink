@@ -178,6 +178,12 @@ fieldset {
   flex: 1;
   padding: 0 4px;
 }
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.answers button,
 .steps button,
 .pad button {
   margin: 0;
