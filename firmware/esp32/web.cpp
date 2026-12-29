@@ -28,6 +28,8 @@
 namespace web {
 
 static httpd_handle_t server;
+// Its own network is open, and everybody near can join that: then there is only the page that asks for a WiFi network.
+static bool inSetup() { return !wifi::networks().empty(); }
 constexpr size_t MAX_MESSAGE = 4096;
 constexpr size_t MAX_CLIENTS = 7;
 
@@ -71,6 +73,7 @@ static esp_err_t socket(httpd_req_t *request) {
   frame.payload = reinterpret_cast<uint8_t *>(text.data());
   if (frame.len)
     if (const auto error = httpd_ws_recv_frame(request, &frame, frame.len); error != ESP_OK) return error;
+  if (inSetup() && text.compare(0, 5, "wifi ")) return ESP_OK;
   if (frame.type == HTTPD_WS_TYPE_TEXT) printer::clientMessage(std::move(text));
   return ESP_OK;
 }
@@ -82,7 +85,7 @@ static esp_err_t networks(httpd_req_t *request) {
 
 // Phones ask for some page of their own to see whether there is internet. During the first setup this leads them to mine.
 static esp_err_t notFound(httpd_req_t *request, httpd_err_code_t error) {
-  if (wifi::networks().empty()) return httpd_resp_send_err(request, error, "Not here");
+  if (!inSetup()) return httpd_resp_send_err(request, error, "Not here");
   httpd_resp_set_status(request, "302 Found");
   httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
   return httpd_resp_send(request, nullptr, 0);
@@ -360,7 +363,8 @@ void start() {
   route("/device", HTTP_GET, device);
   route("/networks", HTTP_GET, networks);
   httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, notFound);
-  route("/update", HTTP_POST, update);
+  if (!wifi::lostNetwork()) route("/update", HTTP_POST, update);
+  if (inSetup()) return;
   route("/upload", HTTP_POST, upload);
   route("/api/files/local", HTTP_POST, upload);
   for (const auto path : {"/api/*", "//api/*", "/plugin/*"}) {

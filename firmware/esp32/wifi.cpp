@@ -6,6 +6,7 @@
 
 #include "../Configuration.h"
 #include "../core/portal.hpp"
+#include "esp_attr.h"
 #include "esp_event.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -32,6 +33,31 @@ std::string deviceId() {
 
 static std::atomic<bool> isOnline{false};
 bool online() { return isOnline; }
+
+// Survives a restart, but not a power cut: then it is some other number.
+constexpr uint32_t SETUP_WANTED = 0x5E709A3D;
+RTC_NOINIT_ATTR static uint32_t nextStart;
+static bool lost = false;
+static std::atomic<bool> configuring{false};
+bool lostNetwork() { return lost; }
+void restartIntoSetup() {
+  nextStart = SETUP_WANTED;
+  esp_restart();
+}
+
+// Each try looks on all channels, and meanwhile the phones on this one hear nothing. So seldom while there are any.
+static void lookForSaved(void *) {
+  for (uint32_t round = 1;; round++) {
+    vTaskDelay(pdMS_TO_TICKS(30000));
+    if (configuring) continue;
+    wifi_sta_list_t phones = {};
+    esp_wifi_ap_get_sta_list(&phones);
+    if (!phones.num || round % 10 == 0) esp_wifi_connect();
+  }
+}
+static void onSavedIsBack(void *, esp_event_base_t, int32_t, void *) {
+  if (!configuring) esp_restart();
+}
 
 static void onDisconnected(void *, esp_event_base_t, int32_t, void *) {
   isOnline = false;
@@ -127,20 +153,30 @@ bool start() {
   if (!config.sta.ssid[0] && (fromEsp3d(config) || builtIn(config))) {
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &config));
   }
-  const bool setup = !config.sta.ssid[0];
+  lost = config.sta.ssid[0] && nextStart == SETUP_WANTED;
+  nextStart = 0;
+  const bool setup = !config.sta.ssid[0] || lost;
   if (setup) {
+    const wifi_config_t saved = config;
     esp_netif_create_default_wifi_ap();
     ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
     ESP_ERROR_CHECK(esp_wifi_start());
     findNetworks();
     ESP_ERROR_CHECK(esp_wifi_stop());
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(lost ? WIFI_MODE_APSTA : WIFI_MODE_AP));
     config = {};
     copy(config.ap.ssid, DEVICE_NAME);
     config.ap.max_connection = 4;
     config.ap.authmode = WIFI_AUTH_OPEN;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &config));
+    if (lost) {
+      esp_netif_create_default_wifi_sta();
+      wifi_config_t station = saved;
+      ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &station));
+      ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onSavedIsBack, nullptr));
+    }
     ESP_ERROR_CHECK(esp_wifi_start());
+    if (lost) xTaskCreate(lookForSaved, "saved", 3072, nullptr, 4, nullptr);
     xTaskCreate(answerNames, "names", 3072, nullptr, 4, nullptr);
     isOnline = true;
   } else {
@@ -163,24 +199,32 @@ bool start() {
 }
 
 void configure(std::string_view name, std::string_view password) {
+  configuring = true;
+  if (lost) {  // it may be trying to join the saved one, and the settings cannot change during that
+    esp_wifi_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
   wifi_config_t config = {};
   copy(config.sta.ssid, name);
   copy(config.sta.password, password);
   // APSTA: the settings of a station can only be set while there is one.
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+  const bool accepted = esp_wifi_set_config(WIFI_IF_STA, &config) == ESP_OK;
   static const EventGroupHandle_t joined = xEventGroupCreate();
   const auto onJoined = [](void *, esp_event_base_t, int32_t, void *) { xEventGroupSetBits(joined, 1); };
   const auto onRefused = [](void *, esp_event_base_t, int32_t, void *) { esp_wifi_connect(); };  // the first try often fails
   esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, onJoined, nullptr);
   esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, onRefused, nullptr);
-  if (esp_wifi_set_config(WIFI_IF_STA, &config) == ESP_OK) {
+  if (accepted) {
     esp_wifi_connect();
     if (xEventGroupWaitBits(joined, 1, pdFALSE, pdFALSE, pdMS_TO_TICKS(15000))) {
       ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
       ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &config));
+      lost = false;
     }
   }
   vTaskDelay(pdMS_TO_TICKS(500));  // let the browser get its last answers
+  if (lost) restartIntoSetup();  // to ask again at once
   esp_restart();
 }
 

@@ -48,7 +48,7 @@ function App(): JSX.Element {
           <h1>{data.state?.machine || "Marlink"}</h1>
           <p>{status(data.state)}</p>
         </div>
-        <Show when={data.state?.connected && !data.state.card}>
+        <Show when={data.state?.connected && !data.state.card && !data.state.setup}>
           <button class="danger" onClick={() => send("gcode", "M112")}>
             Emergency stop
           </button>
