@@ -59,6 +59,13 @@ std::string_view fieldOf(std::string_view text, std::string_view key) {
   return value;
 }
 
+// FNV-1a. Never 0.
+uint64_t hashOf(std::string_view text) {
+  uint64_t hash = 0xcbf29ce484222325;
+  for (const char c : text) hash = (hash ^ uint8_t(c)) * 0x100000001b3;
+  return hash | 1;
+}
+
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
 uint32_t toCount(std::string_view text) { return strtoul(std::string(text).c_str(), nullptr, 10); }
@@ -574,7 +581,7 @@ void Marlink::onClientMessage(std::string_view message) {
 }
 
 void Marlink::onClientConnected() {
-  published_.clear();
+  published_ = 0;
   publishedAt_ = now_ - PUBLISH_MS;
   publishFiles();
 }
@@ -645,10 +652,11 @@ void Marlink::publish() {
   json.key("state");
   json.value(shown());
   json.close('}');
-  if (json.str() == published_) return;
-  published_ = std::move(json.str());
+  const uint64_t hash = hashOf(json.str());
+  if (hash == published_) return;
+  published_ = hash;
   publishedAt_ = now_;
-  platform_.broadcast(published_);
+  platform_.broadcast(json.str());
 }
 
 void Marlink::tick(uint32_t now) {
