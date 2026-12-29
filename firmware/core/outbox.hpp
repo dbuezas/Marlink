@@ -1,9 +1,10 @@
 // Messages on their way to the dashboards, while the network is slower than the printer talks.
 #pragma once
 #include <algorithm>
-#include <deque>
 #include <string>
 #include <string_view>
+
+#include "queue.hpp"
 
 namespace marlink {
 
@@ -12,12 +13,12 @@ namespace marlink {
 class Outbox {
   static constexpr size_t OVERHEAD = 48;  // of the RAM for a message, beside its text
   const size_t limit_;
-  std::deque<std::string> messages_;
+  Queue<std::string> messages_;
   size_t size_ = 0;
 
   static bool startsWith(std::string_view text, std::string_view start) { return text.substr(0, start.size()) == start; }
   static size_t sizeOf(const std::string &text) { return text.size() + OVERHEAD; }
-  std::deque<std::string>::iterator erase(std::deque<std::string>::iterator message) {
+  Queue<std::string>::iterator erase(Queue<std::string>::iterator message) {
     size_ -= sizeOf(*message);
     return messages_.erase(message);
   }

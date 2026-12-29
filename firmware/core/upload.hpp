@@ -1,9 +1,10 @@
 // Writes a file to the printer's SD card. Never waits: the owner passes in Marlin's lines, file data and the time.
 #pragma once
 #include <cstdint>
-#include <deque>
 #include <string>
 #include <string_view>
+
+#include "queue.hpp"
 
 namespace marlink {
 
@@ -119,8 +120,8 @@ class BinaryUpload : public Upload {
   // Marlin said that it has the file open. Only then it may be told to abort: Marlin deletes the file it selected last,
   // and without an open transfer that is some other file of the user.
   bool opened_ = false;
-  std::deque<Block *> waiting_;
-  std::deque<Sent> window_;
+  Queue<Block *> waiting_;
+  Queue<Sent> window_;
   uint32_t acknowledged_ = 0;
   alignas(4) uint8_t control_[96];
 };
