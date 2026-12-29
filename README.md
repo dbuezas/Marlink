@@ -94,6 +94,7 @@ The small and cheap WiFi modules, such as the ESP-01S, ESP-07 and ESP-12, can do
 
 - Uploads go over serial only: 2 MB took 22 s at 1 Mbaud (0.09 MB/s), and 700 KB took 28 s at 250000 baud (0.025 MB/s).
 - It lists up to 64 files.
+- Files made smaller by [gcode-compress](https://github.com/dbuezas/gcode-compress) work too, with the same [options in Marlin](#good-to-have-in-marlin): Marlin unpacks them, not the module.
 - It cannot go back to the previous version by itself after a bad update.
 
 Write `marlink-esp8266-module.bin` at address `0x0`, with a 3.3 V USB to serial adapter on TX, RX and GND, and GPIO0 connected to GND while the module starts. Then go on with step 4 of the [installation](#install). The same file is for [updates](#update).
