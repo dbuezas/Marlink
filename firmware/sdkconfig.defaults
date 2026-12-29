@@ -19,6 +19,14 @@ CONFIG_ESP_WIFI_IRAM_OPT=y
 CONFIG_ESP_WIFI_RX_IRAM_OPT=y
 CONFIG_LWIP_IRAM_OPTIMIZATION=y
 CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=y
+# Lost packets. With the defaults, the sender has to find out one by one what is missing, and waits 0.2 s and more for
+# each: 14 of 30 uploads took 2 to 34 s instead of 1. So keep what comes after a gap, and tell what is there.
+CONFIG_LWIP_TCP_SACK_OUT=y
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=12
+# And lose fewer: a full window is 40 packets, more than fit into the queue by default (32).
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+# Makes room in the instruction RAM for that. Nothing uses these functions while the flash is written.
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
