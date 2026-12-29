@@ -1,5 +1,5 @@
 // Runs the firmware's real core (firmware/host) as a child process.
-const escape = (text: string) => text.replaceAll("\\", "\\\\").replaceAll("\n", "\\n");
+export const escape = (text: string) => text.replaceAll("\\", "\\\\").replaceAll("\n", "\\n");
 export const unescape = (text: string) =>
   text.replace(/\\(.)/g, (_, c: string) => (c === "n" ? "\n" : c));
 
