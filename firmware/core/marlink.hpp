@@ -117,7 +117,7 @@ class Marlink : private Upload::Port {
 
   // Serial: one line at a time, the next one after Marlin's "ok".
   std::string partial_;
-  std::deque<Line> queue_;  // front: the line in flight, if inFlight_
+  Queue<Line> queue_;  // front: the line in flight, if inFlight_
   bool inFlight_ = false;
   bool missedAnswer_ = false;
   uint32_t cancelledAt_ = uint32_t(-1000);  // when M524 was answered

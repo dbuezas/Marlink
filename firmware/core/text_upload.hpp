@@ -1,7 +1,6 @@
 // Writes a file to the SD card of any Marlin, with M28 and M29: G-code lines with numbers and checksums, so a damaged or
 // lost one is noticed and sent again. Slower than the binary transfer, and comments are left out.
 #pragma once
-#include <deque>
 #include <string>
 
 #include "upload.hpp"
@@ -51,9 +50,9 @@ class TextUpload : public Upload {
   bool resending_ = false;  // Marlin asked for lines again: first let it finish answering the old ones
   bool found_ = false;  // Marlin said which line number it wants
   bool saving_ = false, saved_ = false, finished_ = false;
-  std::deque<Sent> window_;
+  Queue<Sent> window_;
   size_t onTheWay_ = 0;
-  std::deque<Block *> blocks_;
+  Queue<Block *> blocks_;
   size_t at_ = 0;       // in the first block
   std::string line_;    // read from the file, not sent yet
   bool lineReady_ = false, comment_ = false;

@@ -1,7 +1,6 @@
 #include "printer.hpp"
 
 #include <algorithm>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -50,7 +49,7 @@ class Spi {
   spi_device_handle_t device_ = nullptr;
   spi_transaction_t transactions_[4] = {};
   size_t next_ = 0;
-  std::deque<const uint8_t *> sending_;
+  marlink::Queue<const uint8_t *> sending_;
 
   void waitForOne() {
     spi_transaction_t *done;
