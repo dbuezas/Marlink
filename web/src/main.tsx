@@ -10,6 +10,7 @@ import { Settings } from "./settings.tsx";
 import { Setup } from "./setup.tsx";
 import { Temperatures } from "./temperatures.tsx";
 import { Terminal } from "./terminal.tsx";
+import { Update } from "./update.tsx";
 import type { State } from "../../protocol/protocol.ts";
 
 function status(state: State | undefined): string {
@@ -20,6 +21,8 @@ function status(state: State | undefined): string {
 }
 
 function Dashboard(props: { state: State }): JSX.Element {
+  // A printer that stopped takes no commands either.
+  const busy = () => props.state.job.status !== "none" || props.state.halted !== "";
   return (
     <main classList={{ stale: !online() || !props.state.connected }}>
       <Show when={props.state.halted}>
@@ -28,7 +31,7 @@ function Dashboard(props: { state: State }): JSX.Element {
       <Show when={props.state.question.buttons.length}>
         <Question question={props.state.question} />
       </Show>
-      <Show when={!props.state.card || props.state.job.status !== "none"}>
+      <Show when={props.state.card ? props.state.job.status !== "none" : !props.state.halted}>
         <Job
           job={props.state.job}
           card={props.state.card}
@@ -37,19 +40,16 @@ function Dashboard(props: { state: State }): JSX.Element {
         />
       </Show>
       <Show when={!props.state.card}>
-        <Temperatures heaters={props.state.heaters} busy={props.state.job.status !== "none"} />
-        <Controls disabled={!props.state.connected || props.state.job.status !== "none"} />
-        <BedMap disabled={!props.state.connected || props.state.job.status !== "none"} />
+        <Temperatures heaters={props.state.heaters} busy={busy()} />
+        <Controls disabled={!props.state.connected || busy()} />
+        <BedMap disabled={!props.state.connected || busy()} />
       </Show>
-      <Files
-        files={data.files}
-        busy={props.state.job.status !== "none"}
-        printable={!props.state.card}
-      />
+      <Files files={data.files} busy={busy()} printable={!props.state.card} />
       <Show when={!props.state.card}>
         <Terminal />
-        <Settings baud={props.state.baud} disabled={props.state.job.status !== "none"} />
+        <Settings baud={props.state.baud} disabled={busy()} />
       </Show>
+      <Update version={props.state.version} disabled={busy()} />
     </main>
   );
 }

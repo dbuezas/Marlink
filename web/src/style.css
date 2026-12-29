@@ -189,6 +189,19 @@ fieldset {
   padding: 0;
   border: 0;
 }
+/* Buttons at the end of a row keep their size, and the text beside them gives way. */
+.row > span:has(button) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.row > span button {
+  margin: 0;
+}
+li.row > span:has(button) {
+  flex: none;
+}
 .steps {
   display: flex;
   gap: 8px;
