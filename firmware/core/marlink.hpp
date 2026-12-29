@@ -151,7 +151,7 @@ class Marlink : private Upload::Port {
   uint32_t printingMs_ = 0;
 
   // The last state sent. Comparing with it is the only change detection.
-  std::string published_;
+  uint64_t published_ = 0;  // a hash of the last state sent, which takes 1 KB less than the text
   uint32_t publishedAt_ = 0;
 };
 
