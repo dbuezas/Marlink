@@ -9,6 +9,10 @@
 
 namespace marlink {
 
+// An upload goes on until nothing came for this long. After a gap in the WiFi, computers wait twice as long before each new
+// try, so 3 s without WiFi can already be 6 s without data. Marlin itself gets a sign of life meanwhile.
+inline constexpr uint32_t UPLOAD_PATIENCE_MS = 15000;
+
 // Source: int(char *to, size_t size), returns the bytes read, 0 at the end, negative for an error.
 template <class Source>
 class Multipart {
