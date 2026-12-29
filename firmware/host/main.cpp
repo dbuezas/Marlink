@@ -5,10 +5,12 @@
 //        M parse a multipart body: boundary, size of the pieces it arrives in, body in hex
 //        H a request of OctoPrint's API: method, path, body
 //        A a DNS question in hex, L networks: name, dBm, 1 if secure, and so on
+//        G messages for the outbox, one per line, after its limit in bytes
 //   out: S serial data, B broadcast, R baud rate, W wifi settings, K baud settings to keep: fixed, last
 //        P a packet in hex, Q the same by SPI, F a block is free again, Y ready for blocks of this size, O the upload ended (error)
 //        H the response: status, body
 //        A the DNS answer in hex, L the networks for the page
+//        G what is left in the outbox
 //        M the file found: name, print, size of the last read, contents in hex
 #include <iostream>
 #include <utility>
@@ -16,6 +18,7 @@
 #include "../core/marlink.hpp"
 #include "../core/multipart.hpp"
 #include "../core/octoprint.hpp"
+#include "../core/outbox.hpp"
 #include "../core/portal.hpp"
 
 static std::string escape(std::string_view text) {
@@ -77,6 +80,19 @@ static std::string parseMultipart(const std::string &data) {
   while ((size = form.read(chunk, sizeof chunk)) > 0) contents.append(chunk, size);
   return form.filename + "\n" + (form.print ? "1" : "0") + "\n" + std::to_string(size) + "\n" +
          toHex(reinterpret_cast<const uint8_t *>(contents.data()), contents.size());
+}
+
+static std::string throughOutbox(const std::string &data) {
+  size_t at = data.find('\n');
+  marlink::Outbox outbox(std::stoul(data));
+  while (at != data.npos) {
+    const size_t end = data.find('\n', at + 1);
+    outbox.add(data.substr(at + 1, end == data.npos ? end : end - at - 1));
+    at = end;
+  }
+  std::string left;
+  while (!outbox.empty()) left += outbox.next() + "\n";
+  return left;
 }
 
 struct Host : marlink::Platform {
@@ -154,6 +170,7 @@ int main(int argc, char **argv) {
         Host::frame('L', networks.json("marlink"));
         break;
       }
+      case 'G': Host::frame('G', throughOutbox(data)); break;
       case 'M': Host::frame('M', parseMultipart(data)); break;
       case 'D': core.upload().add(toBlock(data)); break;
       case 'E': core.upload().finish(); break;
