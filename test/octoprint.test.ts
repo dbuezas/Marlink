@@ -36,6 +36,36 @@ test("pauses, resumes and cancels a print, and refuses what makes no sense", asy
   await t.until(() => t.seen.state?.job.status === "none");
 });
 
+test("sends G-code", async () => {
+  const t = setUp();
+  const command = async (body: string) =>
+    (await t.core.octoprint("POST", "/api/printer/command", body)).status;
+  expect(await command('{"command":"M106 S255"}')).toBe(409); // no printer yet
+  await t.until(() => t.seen.files);
+  expect(await command('{"command":"M106 S255"}')).toBe(204);
+  expect(await command('{ "commands" : [ "G91", "G1 X5", "" ] }')).toBe(204);
+  await t.until(() => t.seen.sent.includes("G1 X5"), 2);
+  expect(t.seen.sent.filter((line) => /^(M106|G)/.test(line))).toEqual([
+    "M106 S255",
+    "G91",
+    "G1 X5",
+  ]);
+  const sent = t.seen.sent.length;
+  for (const wrong of [
+    "",
+    "{}",
+    '{"command":""}',
+    '{"commands":[]}',
+    '{"commands":"G28"}',
+    '{"commands":["G28',
+    '{"command":"G28\\nM112"}',
+  ])
+    expect(await command(wrong)).toBe(400);
+  await expect(
+    t.until(() => t.seen.sent.slice(sent).some((line) => /^(G28|M112)/.test(line)), 3),
+  ).rejects.toThrow();
+});
+
 test("knows how long a print takes, without counting pauses", async () => {
   const t = setUp();
   await t.until(() => t.seen.files);
