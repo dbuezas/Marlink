@@ -7,6 +7,7 @@ import type { Networks } from "../protocol/protocol.ts";
 
 const clients = new Set<ServerWebSocket>();
 const marlin = new FakeMarlin((text) => core.serial(text));
+marlin.mesh = [0, 1, 2, 3, 4].map((y) => [0, 1, 2, 3, 4, 5].map((x) => Math.sin(x / 2 + y) / 8));
 const core = startCore(
   {
     serial: (data) => marlin.receive(data),

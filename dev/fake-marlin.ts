@@ -1,4 +1,8 @@
 // A pretend printer: enough of Marlin's serial protocol to develop and test without a real one.
+
+const height = (mm?: number) =>
+  mm === undefined ? "=====" : `${mm < 0 ? "" : "+"}${mm.toFixed(3)}`;
+
 export class FakeMarlin {
   hotend = { current: 24, target: 0 };
   bed = { current: 23, target: 0 };
@@ -55,6 +59,8 @@ export class FakeMarlin {
   /** For tests: what arrives of a text. */
   disturbText: (text: string) => string = (text) => text;
   /** Seconds in which commands get lost: Marlin empties its queue when a print is cancelled. */
+  /** The heights of the bed by row, from the front. Empty: not measured. */
+  mesh: (number | undefined)[][] = [];
   #deaf = 0;
   #halted = false;
   #binary = false;
@@ -285,6 +291,17 @@ export class FakeMarlin {
         `Cap:AUTOREPORT_TEMP:${Number(this.autoReport)}`,
         `Cap:BINARY_FILE_TRANSFER:${Number(this.binaryTransfer)}`,
         "Cap:LFN_WRITE:1",
+      );
+    else if (line === "M420 V")
+      out.push(
+        ...(this.mesh.length
+          ? [
+              "Bilinear Leveling Grid:",
+              this.mesh[0]!.map((_, x) => `      ${x}`).join(""),
+              ...this.mesh.map((row, y) => ` ${y}${row.map((mm) => ` ${height(mm)}`).join("")}`),
+            ]
+          : ["echo:Invalid mesh."]),
+        "echo:Bed Leveling OFF",
       );
     else if (line === "M28 B1") {
       this.#binary = true;
