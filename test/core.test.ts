@@ -139,6 +139,18 @@ test("Marlin reports no temperatures during an upload, and does again after it",
   await t.until(() => t.printer.marlin.reportEvery === 2, 5);
 });
 
+test("reads the list of files once after several uploads", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  const lists = () => t.seen.sent.filter((line) => line.startsWith("M20")).length;
+  const before = lists();
+  for (const name of ["a.gcode", "b.gcode", "c.gcode"])
+    expect(await upload(t, name, gcode(20))).toBe("");
+  expect(lists()).toBe(before);
+  await t.until(() => t.seen.files?.some(({ name }) => name === "c.gcode"), 5);
+  expect(lists()).toBe(before + 1);
+});
+
 test("asks for the reports again after a restart of the printer", async () => {
   const { core, printer, until } = setUp();
   await until(() => printer.marlin.reportEvery === 2);

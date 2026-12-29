@@ -14,6 +14,7 @@ constexpr uint32_t ANSWER_TIMEOUT_MS = 5000;   // Marlin says "busy" every 2 s d
 constexpr uint32_t BINARY_ANSWER_MS = 100;
 constexpr uint32_t DISCOVERY_TIMEOUT_MS = 1500; // the same while looking for a printer
 constexpr uint32_t PUBLISH_MS = 250;
+constexpr uint32_t NEXT_FILE_MS = 1000;  // after an upload, there is often another one
 constexpr size_t MAX_LINE = 512;
 constexpr size_t MAX_QUEUE = 64;
 
@@ -464,7 +465,7 @@ void Marlink::poll() {
     if (now_ - identityAt_ < DISCOVERY_TIMEOUT_MS) return;
     identityAt_ = now_;
     send("M115", true);
-  } else if (canReport_ && !reporting_) {
+  } else if (canReport_ && !reporting_ && now_ - uploadedAt_ >= NEXT_FILE_MS) {
     // Then Marlin sends the temperatures by itself every 2 s, also during a long G28 or G29. Asking has to wait for its end.
     reporting_ = true;
     send("M155 S2", true);
@@ -478,7 +479,7 @@ void Marlink::poll() {
   } else if (state_.job.status != State::Job::Status::none && !fileAsked_) {
     fileAsked_ = true;
     send("M27 C", true);
-  } else if (filesWanted_ && state_.job.status == State::Job::Status::none) {
+  } else if (filesWanted_ && state_.job.status == State::Job::Status::none && now_ - uploadedAt_ >= NEXT_FILE_MS) {
     // Not during a print: reading the directory competes with reading the G-code.
     filesWanted_ = false;
     send("M20 L", true);
@@ -512,6 +513,7 @@ void Marlink::cancelUpload(std::string_view reason) {
 void Marlink::uploadEnded(std::string_view error) {
   const auto done = *request_;
   request_.reset();
+  uploadedAt_ = now_;
   jobAt_ = heatersAt_ = now_ - REFRESH_MS;
   if (error.empty()) {
     filesWanted_ = true;
