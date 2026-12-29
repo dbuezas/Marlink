@@ -65,7 +65,7 @@ std::string describe(const std::string &path, const card::Entry &entry) {
 // Copies the entry of a path to found. Not found: an error, or empty.
 bool find(const std::string &path, card::Entry &found, std::string &error) {
   found = {"", 0, 0, 0, true};
-  if (path.empty() || card::knows(path)) return true;
+  if (path.empty() || card::knows(path, &found)) return true;
   const size_t slash = path.find_last_of('/');
   const std::string name = path.substr(slash + 1);
   bool any = false;
@@ -180,10 +180,10 @@ bool serve(Request &request, const std::function<std::string(const std::string &
     }
     // macOS sends files in chunks, and their size like this.
     const uint32_t size = request.chunked ? strtoul(request.header("X-Expected-Entity-Length").c_str(), nullptr, 10) : request.left;
-    return answerChange(request, put(path, size), "201 Created");
+    return answerChange(request, put(path, size), "201 Created") && card::inMainFolder(path);
   }
-  if (method == "DELETE") return litter ? (answer(request, "204 No Content"), false) : answerChange(request, card::remove(path), "204 No Content");
-  if (method == "MKCOL") return answerChange(request, litter ? "Not this name" : card::makeFolder(path), "201 Created");
+  if (method == "DELETE") return litter ? (answer(request, "204 No Content"), false) : answerChange(request, card::remove(path), "204 No Content") && card::inMainFolder(path);
+  if (method == "MKCOL") return answerChange(request, litter ? "Not this name" : card::makeFolder(path), "201 Created") && card::inMainFolder(path);
   if (method == "MOVE") {
     std::string to;
     if (!toPath(request.header("Destination"), to) || to.empty()) return answer(request, "400 Bad Request"), false;
@@ -192,7 +192,7 @@ bool serve(Request &request, const std::function<std::string(const std::string &
     std::string error;
     if (request.header("Overwrite") == "F" && strcasecmp(path.c_str(), to.c_str()) && find(to, there, error))
       return answer(request, "412 Precondition Failed"), false;
-    return answerChange(request, card::rename(path, to), "201 Created");
+    return answerChange(request, card::rename(path, to), "201 Created") && (card::inMainFolder(path) || card::inMainFolder(to));
   }
   return answer(request, "405 Method Not Allowed"), false;
 }

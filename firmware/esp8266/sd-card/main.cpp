@@ -127,11 +127,12 @@ std::string save(const std::string &path, uint32_t size, Read read) {
   const std::string name = path.substr(path.find_last_of('/') + 1);
   if (name.empty()) return "The file has no name";
   struct Shown {
+    const std::string &path;
     ~Shown() {
       state.job = {};
-      filesWanted = true;
+      filesWanted |= card::inMainFolder(path);
     }
-  } const shown;
+  } const shown{path};
   // Fills a buffer as far as possible. Negative: the connection was lost.
   const auto fill = [&read](char *to, size_t count) {
     size_t have = 0;
@@ -247,7 +248,9 @@ void loop() {
   device::keepOnline();
   device::serveNext();
   device::readDashboards();
-  if (std::exchange(filesWanted, false)) sendFiles();
+  // Without a dashboard nobody needs the list. Reading it would also replace the folder that a network drive looks at.
+  if (std::exchange(filesWanted, false) && std::any_of(dashboards, dashboards + MAX_DASHBOARDS, [](WiFiClient &c) { return c.connected(); }))
+    sendFiles();
   publish();
   device::restartIfWanted();
   delay(1);

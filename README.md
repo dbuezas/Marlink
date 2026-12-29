@@ -70,15 +70,17 @@ You get the temperatures and controls for them, the state, progress, start and f
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
 
-|                                                          |       Time |                 |
-| -------------------------------------------------------- | ---------: | --------------: |
-| G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |                 |
-| Binary, serial at 1 Mbaud                                |       50 s |     1.3x faster |
-| Binary, serial at 8 Mbaud \*                             |      4.7 s |      14x faster |
-| + G-code delta \*                                        |      1.3 s |      48x faster |
-| + deflate instead of delta \*                            |      1.3 s |      48x faster |
-| + delta and deflate \*                                   |     0.85 s |      75x faster |
-| + SPI instead of serial \*                               | **0.48 s** | **130x faster** |
+|                                                          |       Time |        Speed |                 |
+| -------------------------------------------------------- | ---------: | -----------: | --------------: |
+| G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |    0.06 MB/s |                 |
+| Binary, serial at 1 Mbaud                                |       50 s |    0.07 MB/s |     1.3x faster |
+| Binary, serial at 8 Mbaud \*                             |      4.7 s |     0.8 MB/s |      14x faster |
+| + G-code delta \*                                        |      1.3 s |     2.8 MB/s |      48x faster |
+| + deflate instead of delta \*                            |      1.3 s |     2.8 MB/s |      48x faster |
+| + delta and deflate \*                                   |     0.85 s |     4.3 MB/s |      75x faster |
+| + SPI instead of serial \*                               | **0.48 s** | **7.6 MB/s** | **130x faster** |
+
+The speed counts the G-code as it was before the compression.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
@@ -90,7 +92,7 @@ The small and cheap WiFi modules, such as the ESP-01S, ESP-07 and ESP-12, can do
 
 **I have not tested it on a real printer yet**, only with a pretend one on the serial port of an ESP8266. What is different:
 
-- Uploads go over serial only: 2 MB took 22 s at 1 Mbaud, and 700 KB took 28 s at 250000 baud.
+- Uploads go over serial only: 2 MB took 22 s at 1 Mbaud (0.09 MB/s), and 700 KB took 28 s at 250000 baud (0.025 MB/s).
 - It lists up to 64 files.
 - It cannot go back to the previous version by itself after a bad update.
 
@@ -98,17 +100,17 @@ Write `marlink-esp8266-module.bin` at address `0x0`, with a 3.3 V USB to serial 
 
 ## WiFi SD cards (experimental)
 
-Marlink also runs on the BIGTREETECH TF Cloud V1.0, an ESP8266 with an SD card that goes into the printer's SD slot. Upload from the dashboard, from your slicer, or open the card as a network drive at `http://marlink-sd.local/sd`.
+Marlink also runs on the BIGTREETECH TF Cloud V1.0, an ESP8266 with an SD card that goes into the printer's SD slot. Upload from the dashboard, from your slicer, or open the card as a network drive at `http://marlink-sd.local/sd` (macOS, Windows and Linux).
 
 It has no connection to Marlin, so it only handles files: no temperatures, no controls, and you start the print at the printer. I have not tested it inside a printer yet.
 
-| 3DBenchy, 3.66 MB           | Time  |
-| --------------------------- | ----- |
-| Upload                      | 3 s   |
-| Copy to the network drive   | 3.6 s |
-| Read from the network drive | 4.1 s |
+| 3DBenchy, 3.66 MB           |  Time |    Speed |
+| --------------------------- | ----: | -------: |
+| Upload                      |   3 s | 1.2 MB/s |
+| Copy to the network drive   | 3.6 s | 1.0 MB/s |
+| Read from the network drive | 4.1 s | 0.9 MB/s |
 
-Measured with a WiFi signal of -70 dBm. Small files take about 0.6 s each on macOS, which asks the card some 28 things about every one of them. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
+Measured with a WiFi signal of -70 dBm. Small files take about 0.6 s each on macOS, which asks the card some 28 things about every one of them, 0.3 s on Windows and 0.15 s on Linux. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
 
 Flash it over USB, outside of the printer: hold BOOT, press and release RST, then release BOOT, and write `marlink-btt-tf-cloud.bin` at address `0x0`. Unplug it and plug it in again, join the WiFi network **marlink-sd**, and choose your own network on the page that opens. The same file is for [updates](#update), at `http://marlink-sd.local/update`. It cannot go back to the previous version by itself after a bad one.
 

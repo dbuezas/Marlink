@@ -28,6 +28,8 @@ class Session {
 // The rest takes care of the Session itself. A returned text says what went wrong, empty: nothing.
 // Paths start without a slash. "" is the main folder.
 
+inline bool inMainFolder(const std::string &path) { return path.find('/') == path.npos; }
+
 // The name without the characters that FAT does not take.
 std::string allowed(std::string name);
 
@@ -39,7 +41,8 @@ struct Entry {
 };
 // What is in a folder, without hidden files. From memory, if it is the folder of the last time.
 std::string list(const std::string &folder, const std::function<void(const Entry &)> &each);
-bool knows(const std::string &folder);
+// True if that is this folder. Then also its date.
+bool knows(const std::string &folder, Entry *self = nullptr);
 void forget();
 
 // A file's data, a buffer full at a time, until each() returns false.

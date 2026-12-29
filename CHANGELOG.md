@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
-- WiFi SD cards: reading is about 20% faster, and copying many small files to the network drive about 40%.
+- WiFi SD cards: reading is about 20% faster, and copying many small files from a Mac to the network drive takes about 40% less time.
+- WiFi SD cards: the network drive is tested on Windows 11 and Linux too, not only on macOS.
 - ESP8266: connections stay open for the next request.
 
 ## 0.3.0

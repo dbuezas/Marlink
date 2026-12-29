@@ -18,6 +18,7 @@ constexpr uint32_t PRINTER_QUIET_MS = 15000;  // a slow print reads the next par
 constexpr char TEMPORARY[] = "MARLINK.TMP";
 constexpr size_t SECTOR = 512;
 constexpr uint32_t BUSY_MS = 1000;
+constexpr size_t MAX_NAME = 128;
 
 SdFat32 sd;
 File32 file;
@@ -55,6 +56,24 @@ bool send(const uint8_t *data) {
   return (exchange(0xFFFFFF, 24) >> 16 & 0x1F) == ACCEPTED;  // two bytes of checksum, which nobody checks, and the answer
 }
 
+// A sector of a read that goes on and on, started with readStart().
+bool receive(uint8_t *data) {
+  constexpr uint32_t WAIT = 0xFF, START = 0xFE;
+  const uint32_t since = millis();
+  for (uint32_t got; (got = exchange(0xFF, 8)) != START;)
+    if (got != WAIT || millis() - since > BUSY_MS) return false;
+  uint32_t *to = reinterpret_cast<uint32_t *>(data);
+  for (size_t got = 0; got < SECTOR; got += 64) {
+    volatile uint32_t *from = &SPI1W0;
+    for (int i = 0; i < 16; i++) from[i] = ~0u;  // the card would take anything else for a command
+    transfer(512);
+    while (SPI1CMD & SPIBUSY) {}
+    for (int i = 0; i < 16; i++) *to++ = from[i];
+  }
+  exchange(0xFFFF, 16);  // checksum
+  return true;
+}
+
 void letGo() {
   SPI.end();
   for (const int pin : {CS, 12, 13, 14}) pinMode(pin, INPUT);
@@ -62,16 +81,43 @@ void letGo() {
 }
 
 // The folder somebody looked at last. A computer that has the card as a network drive asks for it again and again, and may
-// not disturb the printer every time. Uploads need the RAM: they forget it.
+// not disturb the printer every time. Big uploads need the RAM: they forget it.
 constexpr size_t MAX_KNOWN = 12000;
+constexpr uint32_t SMALL_UPLOAD = 64 * 1024;
 std::deque<char> known;  // of each entry: Fixed, the name, 0
 std::string knownFolder;
+uint16_t knownDate, knownTime;
 bool isKnown = false;
 struct Fixed {
   uint32_t size;
   uint16_t date, time;
   bool folder;
 };
+
+void remember(const Fixed &fixed, const char *name) {
+  const char *from = reinterpret_cast<const char *>(&fixed);
+  known.insert(known.end(), from, from + sizeof fixed);
+  known.insert(known.end(), name, name + strlen(name) + 1);
+}
+
+// One file changed, so there is no need to read its folder again. No entry: it was deleted.
+void update(const std::string &path, const Fixed *entry) {
+  const size_t slash = path.find_last_of('/');
+  if (!knows(slash == path.npos ? "" : path.substr(0, slash))) return;
+  const std::string name = path.substr(slash + 1);
+  for (auto at = known.begin(); at != known.end();) {
+    const auto text = at + sizeof(Fixed), end = std::find(text, known.end(), '\0');
+    const std::string other(text, end);
+    if (!strcasecmp(other.c_str(), name.c_str())) {
+      known.erase(at, end + 1);
+      break;
+    }
+    at = end + 1;
+  }
+  if (!entry) return;
+  if (name.size() >= MAX_NAME || known.size() >= MAX_KNOWN) return forget();
+  remember(*entry, name.c_str());
+}
 
 }  // namespace
 
@@ -111,10 +157,14 @@ void forget() {
   isKnown = false;
 }
 
-bool knows(const std::string &folder) { return isKnown && !strcasecmp(folder.c_str(), knownFolder.c_str()); }
+bool knows(const std::string &folder, Entry *self) {
+  if (!isKnown || strcasecmp(folder.c_str(), knownFolder.c_str())) return false;
+  if (self) self->date = knownDate, self->time = knownTime;
+  return true;
+}
 
 std::string list(const std::string &folder, const std::function<void(const Entry &)> &each) {
-  char name[128];
+  char name[MAX_NAME];
   Fixed fixed;
   if (knows(folder)) {
     for (auto at = known.begin(); at != known.end();) {
@@ -133,17 +183,17 @@ std::string list(const std::string &folder, const std::function<void(const Entry
   if (!parent.open(folder.empty() ? "/" : folder.c_str()) || !parent.isDir()) return "There is no such folder";
   isKnown = true;
   knownFolder = folder;
+  knownDate = knownTime = 0;
+  parent.getModifyDateTime(&knownDate, &knownTime);
   for (; item.openNext(&parent, O_RDONLY); item.close(), yield()) {
     if (item.isHidden() || !item.getName(name, sizeof name) || name[0] == '.' || !strcmp(name, TEMPORARY)) continue;
     fixed = {};
     fixed.size = item.isDir() ? 0 : item.fileSize();
     fixed.folder = item.isDir();
     item.getModifyDateTime(&fixed.date, &fixed.time);
-    if (isKnown && known.size() < MAX_KNOWN) {
-      const char *from = reinterpret_cast<const char *>(&fixed);
-      known.insert(known.end(), from, from + sizeof fixed);
-      known.insert(known.end(), name, name + strlen(name) + 1);
-    } else
+    if (isKnown && known.size() < MAX_KNOWN)
+      remember(fixed, name);
+    else
       forget();  // too many
     each({name, fixed.size, fixed.date, fixed.time, fixed.folder});
   }
@@ -156,6 +206,19 @@ std::string read(const std::string &path, char *buffer, size_t size,
   if (!session.error().empty()) return session.error();
   File32 source;
   if (path.empty() || !source.open(path.c_str(), O_RDONLY) || source.isDir()) return "There is no such file";
+  // Most files are in one piece on the card: then one long read takes less time.
+  uint32_t first, last, left = source.fileSize();
+  if (left && source.contiguousRange(&first, &last) && sd.card()->readStart(first)) {
+    bool good = true;
+    while (left && good) {
+      const size_t count = std::min<size_t>(left, size);
+      for (size_t at = 0; at < count && good; at += SECTOR) good = receive(reinterpret_cast<uint8_t *>(buffer) + at);
+      if (!good || !each(reinterpret_cast<uint8_t *>(buffer), count, source.fileSize())) break;
+      left -= count;
+    }
+    sd.card()->readStop();
+    return good ? "" : "Reading from the SD card failed";
+  }
   for (int got; (got = source.read(buffer, size)) > 0;)
     if (!each(reinterpret_cast<uint8_t *>(buffer), got, source.fileSize())) break;
   return "";
@@ -164,12 +227,16 @@ std::string read(const std::string &path, char *buffer, size_t size,
 std::string remove(const std::string &path) {
   const Session session;
   if (!session.error().empty()) return session.error();
-  forget();
   File32 item;
   if (path.empty() || !item.open(path.c_str(), O_RDONLY)) return "There is no such file";
-  if (item.isDir()) return item.rmRfStar() ? "" : "The folder could not be deleted";
+  if (item.isDir()) {
+    forget();
+    return item.rmRfStar() ? "" : "The folder could not be deleted";
+  }
   item.close();
-  return sd.remove(path.c_str()) ? "" : "The file could not be deleted";
+  if (!sd.remove(path.c_str())) return "The file could not be deleted";
+  update(path, nullptr);
+  return "";
 }
 
 std::string makeFolder(const std::string &path) {
@@ -212,7 +279,7 @@ bool Writer::open(const std::string &name, uint32_t expected) {
     placeholder_ = true;
   }
   name_ = name;
-  forget();
+  if (expected > SMALL_UPLOAD) forget();
   sd.remove(TEMPORARY);
   if (!file.open(TEMPORARY, O_RDWR | O_CREAT | O_TRUNC)) return fail("The SD card cannot be written");
   open_ = true;
@@ -276,10 +343,16 @@ bool Writer::finish() {
   if (!file.truncate(written_) || !file.sync()) return broken("size");
   if (!sd.remove(name_.c_str()) || !file.rename(name_.c_str())) return broken("name");
   open_ = placeholder_ = false;
-  return file.close() || broken("close");
+  Fixed fixed = {};
+  fixed.size = written_;
+  file.getModifyDateTime(&fixed.date, &fixed.time);
+  if (!file.close()) return broken("close");
+  update(name_, &fixed);
+  return true;
 }
 
 Writer::~Writer() {
+  if (open_ || placeholder_) forget();
   if (streaming_) sd.card()->writeStop();
   if (open_) file.remove();
   if (placeholder_) sd.remove(name_.c_str());
