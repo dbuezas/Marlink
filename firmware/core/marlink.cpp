@@ -150,7 +150,7 @@ void Marlink::onLine(std::string_view line) {
   // Marlin reads no other command while it waits, for example with the head parked after M25. So answer its questions,
   // as often as it asks, while a command that needs an end of the wait is queued.
   const bool forUser =
-      startsWith(line, "echo:busy: paused for user") || (startsWith(line, "//action:prompt_show") && continueButton_ >= 0);
+      startsWith(line, "echo:busy: paused for user") || (startsWith(line, "//action:prompt_show") && hasButton("Continue"));
   if ((forUser && isQueued("M24")) || ((forUser || heating) && isQueued("M524"))) endWait();
 
   // The terminal shows answers to what people sent, and news. Not my polling, nor what Marlin reports by itself.
@@ -219,6 +219,7 @@ void Marlink::onLine(std::string_view line) {
     publishFiles();
   }
 
+  if (ok) state_.question = {};  // it reads commands again, so somebody answered at the printer
   if (ok && inFlight_) onAnswer();
 }
 
@@ -311,8 +312,7 @@ void Marlink::forgetPrinter() {
   binaryTransfer_ = longNames_ = false;
   printingMs_ = 0;
   speed_ = 0;
-  promptButtons_ = 0;
-  continueButton_ = -1;
+  asking_ = {};
   jobKnown_ = false;
   inFlight_ = missedAnswer_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
 }
@@ -335,22 +335,41 @@ void Marlink::send(std::string_view gcode, bool quiet) {
   sendNext();
 }
 
-// "//action:prompt_begin Paused", "//action:prompt_button PurgeMore", "//action:prompt_button Continue"
+// "//action:prompt_begin Paused", "//action:prompt_button PurgeMore", "//action:prompt_button Continue", "//action:prompt_show"
 void Marlink::followPrompt(std::string_view line) {
-  constexpr std::string_view BUTTON = "//action:prompt_button ";
-  if (startsWith(line, "//action:prompt_begin") || startsWith(line, "//action:prompt_end")) {
-    promptButtons_ = 0;
-    continueButton_ = -1;
+  constexpr std::string_view BEGIN = "//action:prompt_begin", BUTTON = "//action:prompt_button ";
+  if (startsWith(line, BEGIN) || startsWith(line, "//action:prompt_end")) {
+    asking_ = state_.question = {};
+    if (startsWith(line, BEGIN)) asking_.text = trim(line.substr(BEGIN.size()));
   } else if (startsWith(line, BUTTON)) {
-    if (trim(line.substr(BUTTON.size())) == "Continue") continueButton_ = promptButtons_;
-    promptButtons_++;
+    if (auto *button = asking_.buttons.add()) button->name = trim(line.substr(BUTTON.size()));
+  } else if (startsWith(line, "//action:prompt_show")) {
+    // Marlin does not wait for these: a mere message, and a pause, which has its own button here.
+    const auto &buttons = asking_.buttons;
+    const std::string_view only = buttons.size == 1 ? buttons.items[0].name : std::string_view{};
+    if (only != "Dismiss" && only != "Resume") state_.question = asking_;
+  }
+}
+
+bool Marlink::hasButton(std::string_view name) const {
+  for (const auto &button : state_.question.buttons)
+    if (button.name == name) return true;
+  return false;
+}
+
+// By name, because the question may have changed since somebody saw it.
+void Marlink::answer(std::string_view name) {
+  const auto &buttons = state_.question.buttons;
+  for (size_t i = 0; i < buttons.size; i++) {
+    if (buttons.items[i].name != name) continue;
+    state_.question = {};
+    return send("M876 S" + std::to_string(i));
   }
 }
 
 void Marlink::endWait() {
-  if (continueButton_ < 0) return send("M108");
-  send("M876 S" + std::to_string(continueButton_));
-  continueButton_ = -1;  // answered
+  if (hasButton("Continue")) return answer("Continue");
+  send("M108");
 }
 
 bool Marlink::isQueued(std::string_view gcode) const {
@@ -486,6 +505,9 @@ void Marlink::onClientMessage(std::string_view message) {
         cancelUpload("Cancelled");
       else
         send("M524");
+      break;
+    case Command::answer:
+      answer(argument);
       break;
     case Command::files:
       filesWanted_ = true;

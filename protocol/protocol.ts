@@ -65,6 +65,8 @@ export const stateFields = {
     /** Print speed in percent, as set with M220 or at the printer. 0: not known. */
     speed: count,
   }),
+  /** Marlin waits until somebody answers this (its HOST_PROMPT_SUPPORT), here or at the printer. No buttons: no question. */
+  question: group({ text: text(64), buttons: list(4, { name: text(32) }) }),
 } as const satisfies Fields;
 
 export const fileFields = {
@@ -91,6 +93,7 @@ export const commands = [
   "pause",
   "resume",
   "cancel",
+  "answer", // the name of a button of the question
   "remove", // a file's path. Only WiFi SD cards do this
   "files", // read the file list again
   "wifi", // network name, newline, password

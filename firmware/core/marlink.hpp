@@ -79,6 +79,8 @@ class Marlink : private Upload::Port {
   void followPrompt(std::string_view line);
   // Tells Marlin to go on when it waits for the user or for a temperature.
   void endWait();
+  bool hasButton(std::string_view name) const;
+  void answer(std::string_view name);
   // Waits for its turn, not sent yet.
   bool isQueued(std::string_view gcode) const;
   void print(std::string_view path);
@@ -145,9 +147,7 @@ class Marlink : private Upload::Port {
   bool identified_ = false, filesWanted_ = false, listing_ = false;
   // M27 says the same while printing and paused. Paused holds until the position moves away from pausedAt_.
   bool pausedAtKnown_ = false;
-  // The question Marlin asks its host now, and which of its buttons is "Continue". -1: none, or already answered.
-  int promptButtons_ = 0;
-  int continueButton_ = -1;
+  State::Question asking_;  // Marlin's question while its lines come in. Complete, it goes into the state.
   uint32_t pausedAt_ = 0;
   bool fileAsked_ = false;
   uint32_t speed_ = 0, speedAskedAt_ = 0;  // percent, from M220
