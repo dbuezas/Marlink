@@ -9,6 +9,15 @@ struct Pins {
   int spiClock = -1, spiData = -1, spiSelect = -1, spiReady = -1;
 };
 
+// As in the names of the release's files.
+#if BOARD == BOARD_BTT_ESP32U
+inline constexpr char NAME[] = "btt-esp32u";
+#elif BOARD == BOARD_BTT_ESP32E
+inline constexpr char NAME[] = "btt-esp32e";
+#elif BOARD == BOARD_ESP32_DEVKIT
+inline constexpr char NAME[] = "esp32-devkit";
+#endif
+
 #if BOARD == BOARD_BTT_ESP32U || BOARD == BOARD_BTT_ESP32E
 inline constexpr Pins pins{.uart = 0, .tx = 1, .rx = 3, .spiClock = 18, .spiData = 23, .spiSelect = 5, .spiReady = 4};
 #elif BOARD == BOARD_ESP32_DEVKIT
