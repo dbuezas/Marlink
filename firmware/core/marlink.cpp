@@ -203,6 +203,8 @@ void Marlink::onLine(std::string_view line) {
   else if (contains(line, "Print time: "))
     printingMs_ = toSeconds(between(line, "Print time: ", "\n")) * 1000;
   else if (contains(line, "SD printing byte ")) {
+    if (!removing_.empty()) log('!', "Not deleted, the printer prints");
+    removing_.clear();
     if (!jobKnown_) send("M31", true);
     jobKnown_ = true;
     const auto position = between(line, "SD printing byte ", "/");
@@ -224,6 +226,7 @@ void Marlink::onLine(std::string_view line) {
     jobKnown_ = true;
     printingMs_ = 0;
     jobAt_ = now_;
+    if (!removing_.empty() && contains(line, "Not SD printing")) send("M30 " + std::exchange(removing_, {}));
   } else if (startsWith(line, "File opened: ")) {
     openedFile_ = between(line, "File opened: ", " Size:");
   } else if (startsWith(line, "Current file: ")) {
@@ -335,6 +338,7 @@ void Marlink::forgetPrinter() {
   printingMs_ = 0;
   speed_ = 0;
   asking_ = {};
+  removing_.clear();
   jobKnown_ = false;
   inFlight_ = missedAnswer_ = identified_ = filesWanted_ = listing_ = fileAsked_ = pausedAtKnown_ = false;
 }
@@ -538,6 +542,18 @@ void Marlink::print(std::string_view path) {
   send("M24");
 }
 
+// Marlin closes the file it prints before it deletes one. So first ask whether it prints: somebody may just have started
+// that at the printer.
+void Marlink::remove(std::string_view path) {
+  if (!state_.connected || uploading() || state_.job.status != State::Job::Status::none) return;
+  if (std::any_of(queue_.begin(), queue_.end(), [](const Line &line) { return line.text == "M24"; })) return;
+  for (FileList::Reader reader(files_); reader.next(file);)  // only what people can see
+    if (file.path == path) {
+      removing_ = path;
+      return send("M27", true);
+    }
+}
+
 void Marlink::onClientMessage(std::string_view message) {
   const size_t space = message.find(' ');
   const auto argument = space == message.npos ? std::string_view{} : message.substr(space + 1);
@@ -574,7 +590,9 @@ void Marlink::onClientMessage(std::string_view message) {
     case Command::baud:
       chooseBaudRate(argument);
       break;
-    case Command::remove:  // only the dashboard of a WiFi SD card offers it
+    case Command::remove:
+      remove(argument);
+      break;
     case Command::unknown:
       break;
   }

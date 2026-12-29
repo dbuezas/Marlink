@@ -67,26 +67,24 @@ export function Files(props: {
               <span class="name" title={file.path}>
                 {file.name} <small class="muted">{megabytes(file.size)}</small>
               </span>
-              <Show
-                when={props.printable}
-                fallback={
-                  <Confirm
-                    question="Delete?"
-                    disabled={props.busy}
-                    onConfirm={() => send("remove", file.path)}
-                  >
-                    Delete
-                  </Confirm>
-                }
-              >
+              <span>
                 <Confirm
-                  question="Start?"
+                  question="Delete?"
                   disabled={props.busy}
-                  onConfirm={() => send("print", file.path)}
+                  onConfirm={() => send("remove", file.path)}
                 >
-                  Print
+                  Delete
                 </Confirm>
-              </Show>
+                <Show when={props.printable}>
+                  <Confirm
+                    question="Start?"
+                    disabled={props.busy}
+                    onConfirm={() => send("print", file.path)}
+                  >
+                    Print
+                  </Confirm>
+                </Show>
+              </span>
             </li>
           )}
         </For>

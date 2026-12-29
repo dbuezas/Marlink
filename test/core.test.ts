@@ -280,6 +280,32 @@ test("a file list with a part missing is not shown", () => {
   expect(join({ files: [file("A")] })).toHaveLength(1);
 });
 
+test("deletes a file, but not during a print", async () => {
+  const { core, seen, printer, until } = setUp();
+  await until(() => seen.files);
+  const deletions = () => seen.sent.filter((line) => line.startsWith("M30"));
+  core.client("remove CUBE.GCO");
+  await until(() => seen.files?.length === 2, 5);
+  expect(deletions()).toEqual(["M30 CUBE.GCO"]);
+  core.client("remove NOBODY~1.GCO"); // not in the list
+  // Somebody starts a print at the printer, and Marlink does not know yet.
+  await until(() => !printer.marlin.isPrinting);
+  printer.marlin.receive("M23 BENCHY~1.GCO\nM24\n");
+  expect(job(seen)).toBe("none");
+  core.client("remove PARTS/BRACK~1.GCO");
+  await until(() => job(seen) === "printing", 5);
+  core.client("remove PARTS/BRACK~1.GCO");
+  await expect(until(() => !printer.marlin.isPrinting, 5)).rejects.toThrow("Not within");
+  expect(deletions()).toHaveLength(1);
+  core.client("cancel");
+  await until(() => job(seen) === "none" && !printer.marlin.isPrinting, 5);
+  core.client("print BENCHY~1.GCO"); // and somebody else deletes a file at once
+  core.client("remove PARTS/BRACK~1.GCO");
+  await until(() => job(seen) === "printing", 5);
+  await expect(until(() => !printer.marlin.isPrinting, 5)).rejects.toThrow("Not within");
+  expect(deletions()).toHaveLength(1);
+});
+
 test("reads the files again after one is deleted", async () => {
   const { core, seen, until } = setUp();
   await until(() => seen.files?.length === 3);
