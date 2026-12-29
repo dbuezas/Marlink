@@ -183,7 +183,8 @@ void Marlink::onLine(std::string_view line) {
 
   // The terminal shows answers to what people sent, and news. Not my polling, nor what Marlin reports by itself.
   const bool asked = inFlight_ && !queue_.front().quiet;
-  const bool report = (heaters && !ok) || startsWith(line, "echo:busy") || (contains(line, " Count X:") && !asked);
+  const bool progress = contains(line, "M73 Progress:");
+  const bool report = (heaters && !ok) || (progress && !asked) || startsWith(line, "echo:busy") || (contains(line, " Count X:") && !asked);
   const bool quiet = report || (inFlight_ && !asked);
   if (!quiet) log('<', line);
 
@@ -199,6 +200,8 @@ void Marlink::onLine(std::string_view line) {
     parseFile(line);
   else if (startsWith(line, "FR:"))
     speed_ = toCount(line.substr(3));
+  else if (progress)
+    parseTimeLeft(line);
   else if (contains(line, "FIRMWARE_NAME:"))
     parseIdentity(line);
   else if (startsWith(line, "Cap:BINARY_FILE_TRANSFER:"))
@@ -345,6 +348,19 @@ void Marlink::endJob(State::Last::Result result) {
     state_.last.elapsed = printingMs_ / 1000;
   }
   state_.job = {};
+  slicerLeftMs_ = 0;
+}
+
+// "echo: M73 Progress: 12%; Time left: 31m;". The slicer writes it into the file about once a minute, with M73, and knows
+// better than anybody how long the rest takes at normal speed.
+void Marlink::parseTimeLeft(std::string_view line) {
+  constexpr uint32_t MINUTE = 60000;
+  if (!contains(line, "Time left: ")) return;
+  const uint32_t minutes = toCount(between(line, "Time left: ", "m"));
+  if (minutes)
+    slicerLeftMs_ = minutes * MINUTE + MINUTE / 2;  // it is cut to whole minutes
+  else if (slicerLeftMs_)  // else the slicer does not say it
+    slicerLeftMs_ = std::min(slicerLeftMs_, MINUTE / 2);
 }
 
 void Marlink::forgetPrinter() {
@@ -359,7 +375,7 @@ void Marlink::forgetPrinter() {
   state_.setup = setup;
   queue_.clear();  // an old "print" must not start when the printer comes back
   binaryTransfer_ = longNames_ = canReport_ = reporting_ = false;
-  printingMs_ = 0;
+  printingMs_ = slicerLeftMs_ = 0;
   speed_ = 0;
   asking_ = {};
   removing_.clear();
@@ -681,8 +697,10 @@ const State &Marlink::shown() {
     }
     job.elapsed = printingMs_ / 1000;
     job.speed = speed_;
-    // Too early, most of the time so far was heating, which says nothing about the rest.
-    if (job.elapsed >= 60 && job.done > job.total / 50) job.left = uint64_t(job.elapsed) * (job.total - job.done) / job.done;
+    if (slicerLeftMs_)
+      job.left = uint64_t(slicerLeftMs_) / 10 / (speed_ ? speed_ : 100);
+    // Else guess. Too early, most of the time so far was heating, which says nothing about the rest.
+    else if (job.elapsed >= 60 && job.done > job.total / 50) job.left = uint64_t(job.elapsed) * (job.total - job.done) / job.done;
   }
   return shown;
 }
@@ -702,7 +720,12 @@ void Marlink::publish() {
 }
 
 void Marlink::tick(uint32_t now) {
-  if (state_.job.status == State::Job::Status::printing) printingMs_ += now - now_;
+  if (state_.job.status == State::Job::Status::printing) {
+    printingMs_ += now - now_;
+    // Until the slicer's next word. Never 0, which means that it is not known.
+    const uint32_t passed = uint64_t(now - now_) * (speed_ ? speed_ : 100) / 100;
+    if (slicerLeftMs_) slicerLeftMs_ = slicerLeftMs_ > passed + 1000 ? slicerLeftMs_ - passed : 1000;
+  }
   now_ = now;
   poll();
   publish();
