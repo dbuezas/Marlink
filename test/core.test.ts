@@ -109,6 +109,44 @@ test("asks what Marlin asks, and passes on the answer", async () => {
   expect(seen.sent.filter((line) => line.startsWith("M876"))).toEqual(["M876 S0", "M876 S1"]);
 });
 
+for (const autoReport of [true, false])
+  test(`shows the temperatures during a long G28 if Marlin reports them: ${autoReport}`, async () => {
+    const { core, seen, printer, until } = setUp();
+    printer.marlin.autoReport = autoReport;
+    const hotend = () => seen.state?.heaters[0]?.current ?? 0;
+    await until(() => seen.files && hotend());
+    core.client("gcode M104 S200\nG28");
+    await until(() => seen.sent.includes("G28"));
+    const live = until(() => hotend() > 60, 15);
+    if (autoReport) await live;
+    else await expect(live).rejects.toThrow("Not within");
+    await until(() => hotend() > 150, 30);
+    expect(seen.sent.includes("M155 S2")).toBe(autoReport);
+    // Reports are no news: they stay out of the terminal.
+    expect(seen.log.filter((line) => /T:|M155/.test(line))).toEqual([]);
+  });
+
+test("Marlin reports no temperatures during an upload, and does again after it", async () => {
+  const t = setUp();
+  await t.until(() => t.printer.marlin.reportEvery === 2);
+  let during = 0;
+  t.printer.marlin.disturb = () => {
+    during = Math.max(during, t.printer.marlin.reportEvery);
+    return undefined;
+  };
+  expect(await upload(t, "a.gcode", gcode(20))).toBe("");
+  expect(during).toBe(0);
+  await t.until(() => t.printer.marlin.reportEvery === 2, 5);
+});
+
+test("asks for the reports again after a restart of the printer", async () => {
+  const { core, printer, until } = setUp();
+  await until(() => printer.marlin.reportEvery === 2);
+  printer.marlin.reportEvery = 0;
+  core.serial("start\n");
+  await until(() => printer.marlin.reportEvery === 2, 10);
+});
+
 test("offers to go on when Marlin waits and does not say for what", async () => {
   const { core, seen, printer, until } = setUp();
   const buttons = () => seen.state?.question.buttons.map(({ name }) => name).join();
