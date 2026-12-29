@@ -40,7 +40,8 @@ export class FakeMarlin {
     over: () => boolean;
     after: () => void;
     spoke: number;
-    answer?: string;
+    /** What ends it, and what happens then. */
+    answers: Record<string, () => void>;
   };
   #backlog: string[] = [];
   /** For tests: what arrives of a text. */
@@ -173,36 +174,62 @@ export class FakeMarlin {
     }
     if (!this.#wait) return this.#command(line);
     this.#backlog.push(line);
-    if (line === (this.#wait.answer ?? "M108")) this.#endWait();
+    const after = this.#wait.answers[line];
+    if (after) this.#endWait(after);
   }
 
   /** Marlin answers nothing else until this wait is over, it only says that it waits. */
   #startWait(says: () => string, every: number, over: () => boolean, after: () => void) {
-    this.#wait = { says, every, over, after, spoke: 0 };
+    this.#wait = { says, every, over, after, spoke: 0, answers: { M108: after } };
   }
 
-  #waitForUser(after: () => void, answer?: string) {
+  #waitForUser(answers: Record<string, () => void>) {
     this.#startWait(
       () => "echo:busy: paused for user",
       2,
       () => false,
-      after,
+      () => {},
     );
-    this.#wait!.answer = answer;
+    this.#wait!.answers = answers;
   }
 
-  #ask(question: string, buttons: string[], answer: string, after: () => void) {
+  /** The buttons, and what each does. */
+  #ask(question: string, buttons: Record<string, () => void>) {
     this.write(`//action:prompt_end\n//action:prompt_begin ${question}\n`);
-    for (const button of buttons) this.write(`//action:prompt_button ${button}\n`);
-    this.#waitForUser(() => {
-      this.write("//action:prompt_end\n");
-      after();
-    }, answer);
+    for (const button of Object.keys(buttons)) this.write(`//action:prompt_button ${button}\n`);
+    this.#waitForUser(
+      Object.fromEntries(
+        Object.values(buttons).map((after, i) => [
+          `M876 S${i}`,
+          () => {
+            this.write("//action:prompt_end\n");
+            after();
+          },
+        ]),
+      ),
+    );
     this.write("//action:prompt_show\n");
   }
 
-  #endWait() {
-    const { after } = this.#wait!;
+  /** The filament ran out, and the sensor sees no new one: then Marlin offers no "Continue". */
+  runOut() {
+    this.#printing = false;
+    this.write("//action:paused\n");
+    this.#ask("Paused", {
+      PurgeMore: () => this.runOut(),
+      DisableRunout: () => {
+        this.#printing = true;
+        this.write("//action:resumed\n");
+      },
+    });
+  }
+
+  /** Somebody answers at the printer: the question just ends, without a word. */
+  answerOnScreen() {
+    this.#endWait(() => {});
+  }
+
+  #endWait(after = this.#wait!.after) {
     this.#wait = undefined;
     after();
     while (!this.#wait && this.#backlog.length) this.#command(this.#backlog.shift()!);
@@ -284,10 +311,9 @@ export class FakeMarlin {
           this.#printing = true;
           this.write("//action:resumed\nok\n");
         };
-        if (this.parks === "silently") return this.#waitForUser(resume);
-        return this.#ask("Nozzle Parked", ["Continue"], "M876 S0", () =>
-          this.#ask("Paused", ["PurgeMore", "Continue"], "M876 S1", resume),
-        );
+        if (this.parks === "silently") return this.#waitForUser({ M108: resume });
+        const purged = () => this.#ask("Paused", { PurgeMore: purged, Continue: resume });
+        return this.#ask("Nozzle Parked", { Continue: purged });
       }
     } else if (code === "M524") {
       this.#finish();

@@ -24,6 +24,8 @@ class Text {
   }
   operator std::string_view() const { return {data_, size_}; }
   bool empty() const { return !size_; }
+  bool operator==(std::string_view text) const { return std::string_view(*this) == text; }
+  bool operator!=(std::string_view text) const { return !(*this == text); }
 };
 
 template <class T, size_t N>

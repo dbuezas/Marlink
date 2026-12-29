@@ -17,8 +17,43 @@ function duration(seconds: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-export function Job(props: { job: State["job"]; card: boolean }): JSX.Element {
+const ANSWERS: Record<string, string> = {
+  PurgeMore: "Purge more",
+  DisableRunout: "Turn off the filament sensor and continue",
+};
+
+/** What Marlin asks, with the buttons it offers. */
+export function Question(props: { question: State["question"] }): JSX.Element {
+  return (
+    <section class="wide">
+      <h2>{props.question.text || "The printer waits for you"}</h2>
+      <div class="answers">
+        <For each={props.question.buttons}>
+          {({ name }) => (
+            <button
+              classList={{ primary: name === "Continue" }}
+              onClick={() => send("answer", name)}
+            >
+              {ANSWERS[name] ?? name}
+            </button>
+          )}
+        </For>
+      </div>
+    </section>
+  );
+}
+
+export function Job(props: {
+  job: State["job"];
+  card: boolean;
+  question: State["question"];
+}): JSX.Element {
   const percent = () => (props.job.total ? (100 * props.job.done) / props.job.total : 0);
+  // It cannot answer a question that has no "Continue".
+  const canResume = () => {
+    const { buttons } = props.question;
+    return !buttons.length || buttons.some(({ name }) => name === "Continue");
+  };
   return (
     <section class="wide">
       <Show when={props.job.status !== "none"} fallback={<h2>Ready. Pick a file to print.</h2>}>
@@ -54,7 +89,7 @@ export function Job(props: { job: State["job"]; card: boolean }): JSX.Element {
             <Show when={props.job.status === "printing"}>
               <button onClick={() => send("pause")}>Pause</button>
             </Show>
-            <Show when={props.job.status === "paused"}>
+            <Show when={props.job.status === "paused" && canResume()}>
               <button class="primary" onClick={() => send("resume")}>
                 Resume
               </button>
