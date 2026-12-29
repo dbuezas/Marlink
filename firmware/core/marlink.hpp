@@ -41,8 +41,9 @@ class Marlink : private Upload::Port {
   void onClientConnected();
 
   // Uploads: start, then add blocks from Platform::uploadReady() on, then finish or cancel. Platform::uploadEnded()
-  // always comes in the end.
-  void startUpload(std::string_view name, uint32_t size, bool print, Packing packing);
+  // always comes in the end. Whether to print the file can come after it, so only finishUpload() asks for that.
+  void startUpload(std::string_view name, uint32_t size, Packing packing);
+  void finishUpload(bool print);
   void cancelUpload(std::string_view reason);
   Upload &upload() { return *upload_; }
 
@@ -133,8 +134,8 @@ class Marlink : private Upload::Port {
   struct UploadRequest {
     std::string name;
     uint32_t size;
-    bool print;
     Packing packing;
+    bool print = false;
   };
   std::optional<UploadRequest> request_;
   BinaryUpload binaryUpload_{*this};
