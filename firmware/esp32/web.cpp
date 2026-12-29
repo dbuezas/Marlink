@@ -14,6 +14,7 @@
 #include "../core/json.hpp"
 #include "../core/multipart.hpp"
 #include "../core/outbox.hpp"
+#include "blackbox.hpp"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
@@ -137,6 +138,12 @@ static esp_err_t device(httpd_req_t *request) {
   httpd_resp_set_type(request, "application/json");
   guard::served();
   return httpd_resp_send(request, json.str().data(), json.str().size());
+}
+
+static esp_err_t before(httpd_req_t *request) {
+  const std::string text = blackbox::before();
+  httpd_resp_set_type(request, "text/plain; charset=utf-8");
+  return httpd_resp_send(request, text.data(), text.size());
 }
 
 static esp_err_t refuse(httpd_req_t *request, const char *reason) {
@@ -393,6 +400,7 @@ void start() {
   route("/", HTTP_GET, page);
   route("/ws", HTTP_GET, socket, true);
   route("/device", HTTP_GET, device);
+  route("/before", HTTP_GET, before);
   route("/networks", HTTP_GET, networks);
   httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, notFound);
   route("/update", HTTP_POST, update);

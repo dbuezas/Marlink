@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../core/marlink.hpp"
+#include "blackbox.hpp"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "driver/uart.h"
@@ -139,7 +140,12 @@ struct Board : marlink::Platform {
     nvs_commit(storage);
     nvs_close(storage);
   }
-  void broadcast(const std::string &json) override { web::broadcast(json); }
+  void broadcast(const std::string &json) override {
+    constexpr std::string_view LOG = R"({"log":")", END = R"("})";
+    if (std::string_view(json).substr(0, LOG.size()) == LOG)
+      blackbox::add(std::string_view(json).substr(LOG.size(), json.size() - LOG.size() - END.size()));
+    web::broadcast(json);
+  }
   std::string deviceId() override { return wifi::deviceId(); }
   void setWifi(std::string_view name, std::string_view password) override { wifi::configure(name, password); }
 
