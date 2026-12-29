@@ -250,6 +250,11 @@ export class FakeMarlin {
     this.write("start\n");
   }
 
+  /** A line of the file: M73 with the slicer's minutes left. */
+  timeLeft(percent: number, minutes: number) {
+    this.write(`echo: M73 Progress: ${percent}%; Time left: ${minutes}m;\n`);
+  }
+
   /** Somebody answers at the printer: the question just ends, without a word. */
   answerOnScreen() {
     this.#endWait(() => {});
