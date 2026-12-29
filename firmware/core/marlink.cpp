@@ -514,13 +514,24 @@ void Marlink::log(char direction, std::string_view line) {
   platform_.broadcast(json.str());
 }
 
+// In parts, because a small chip has no room for all of it at once. Each fits into a network packet.
 void Marlink::publishFiles() {
-  Json json;
-  json.open('{');
-  json.key("files");
-  json.array(files_);
-  json.close('}');
-  platform_.broadcast(json.str());
+  constexpr size_t PART = 1000;
+  size_t at = 0;
+  do {
+    Json json;
+    json.open('{');
+    json.key("from");
+    json.value(uint32_t(at));
+    json.key("total");
+    json.value(uint32_t(files_.size()));
+    json.key("files");
+    json.open('[');
+    while (at < files_.size() && json.str().size() < PART) json.item(files_[at++]);
+    json.close(']');
+    json.close('}');
+    platform_.broadcast(json.str());
+  } while (at < files_.size());
 }
 
 const State &Marlink::shown() {
