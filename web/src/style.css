@@ -8,6 +8,9 @@
   --accent: light-dark(#0f766e, #2dd4bf);
   --on-accent: light-dark(#fff, #06211e);
   --danger: light-dark(#b91c1c, #f87171);
+  --high: light-dark(#e34948, #e66767);
+  --low: light-dark(#2a78d6, #3987e5);
+  --level: light-dark(#efefef, #383838);
 }
 * {
   box-sizing: border-box;
@@ -158,6 +161,22 @@ pre {
     monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.bed {
+  width: 100%;
+  border-spacing: 2px;
+  table-layout: fixed;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.bed caption {
+  padding-bottom: 8px;
+  text-align: left;
+}
+.bed td {
+  padding: 8px 0;
+  border-radius: 4px;
 }
 .sent {
   color: var(--accent);
