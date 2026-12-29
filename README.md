@@ -139,16 +139,18 @@ None of it is required. In `Configuration_adv.h`:
 
 With [my changes to Marlin](#pending), also these. The values are the ones of my printer, a board with less RAM needs smaller ones:
 
-| Option                                          | What it is good for                                                              |
-| ----------------------------------------------- | -------------------------------------------------------------------------------- |
-| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI, the fastest way. Needs the pins connected, as on the BTT SKR 3 |
-| `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3      |
-| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                      |
-| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                               |
-| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                                           |
-| `BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15`        | Takes deflate from gcode-compress. Needs 44 KB of RAM                            |
-| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | The alternative to deflate for boards with less RAM                              |
-| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                 |
+| Option                                          | What it is good for                                                                           |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI, the fastest way. Needs the pins connected, as on the BTT SKR 3              |
+| `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3                   |
+| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                                   |
+| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                                            |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                                                        |
+| `BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15`        | Takes deflate from gcode-compress. Needs 44 KB of RAM                                         |
+| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | The alternative to deflate for boards with less RAM                                           |
+| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                              |
+| `SDIO_CLOCK 50000000`                           | Faster writes to the card on an STM32H7: 0.08 s less for this 3DBenchy. Needs a card that can |
+| `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: 0.1 s less work for this 3DBenchy    |
 
 And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the official Marlin, up to 8000000 with my changes.
 
