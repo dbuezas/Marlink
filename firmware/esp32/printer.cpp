@@ -180,6 +180,8 @@ static void startSerial() {
   ESP_ERROR_CHECK(uart_param_config(UART, &config));
   ESP_ERROR_CHECK(uart_set_pin(UART, board::pins.tx, board::pins.rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART, 64));
+  // Marlin's "ok" to a packet is shorter than that: it arrives when the line is silent for 2 bytes, not for the usual 10.
+  ESP_ERROR_CHECK(uart_set_rx_timeout(UART, 2));
 }
 
 static void readSerial(marlink::Marlink &core) {
