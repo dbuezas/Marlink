@@ -200,6 +200,32 @@ void describe(Request &request) {
   request.answer("200 OK", "application/json", json.str());
 }
 
+// Connections that wait for their next request. A network drive sends some 28 requests for every small file, and opening a
+// connection takes longer than most answers.
+constexpr uint32_t KEEP_MS = 15000;
+struct Kept {
+  WiFiClient client;
+  uint32_t since = 0;
+} keptClients[4];
+
+void close(WiFiClient &client) {
+  widen(client, false);
+  client.stop();
+}
+
+void keep(const WiFiClient &client) {
+  Kept *place = keptClients;
+  for (Kept &other : keptClients) {
+    if (!other.client) {
+      place = &other;
+      break;
+    }
+    if (millis() - other.since > millis() - place->since) place = &other;  // the one that waits the longest
+  }
+  if (place->client) close(place->client);
+  *place = {client, millis()};
+}
+
 void serve(WiFiClient client) {
   Request request{client};
   std::string &text = request.headers;
@@ -224,6 +250,7 @@ void serve(WiFiClient client) {
   window = WINDOW * TCP_MSS;
   request.left = strtoul(request.header("Content-Length").c_str(), nullptr, 10);
   request.chunked = strcasecmp(request.header("Transfer-Encoding").c_str(), "chunked") == 0;
+  request.reusable = text.compare(end, 10, " HTTP/1.1\r") == 0 && strcasecmp(request.header("Connection").c_str(), "close");
   if (!request.header("Expect").empty()) client.print("HTTP/1.1 100 Continue\r\n\r\n");
   const std::string &path = request.path;
 
@@ -244,8 +271,8 @@ void serve(WiFiClient client) {
     request.answer("302 Found", "text/plain", "", "Location: http://192.168.4.1/\r\n");
   else
     request.answer("404 Not Found", "text/plain", "Not here");
-  widen(client, false);
-  client.stop();
+  if (request.kept && client.connected()) return keep(client);
+  close(client);
 }
 
 }  // namespace
@@ -310,6 +337,17 @@ void keepOnline() {
 
 void serveNext() {
   WiFiClient client = server.accept();
+  if (client && !client.available()) return keep(client);  // browsers open some in advance
+  for (Kept &place : keptClients) {
+    if (client) break;
+    if (!place.client) continue;
+    if (place.client.available())
+      client = std::exchange(place.client, WiFiClient());
+    else if (!place.client.connected() || millis() - place.since > KEEP_MS) {
+      close(place.client);
+      place.client = WiFiClient();
+    }
+  }
   if (!client) return;
   if (version.led >= 0) digitalWrite(version.led, LOW);
   serve(client);

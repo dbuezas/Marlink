@@ -106,9 +106,9 @@ It has no connection to Marlin, so it only handles files: no temperatures, no co
 | --------------------------- | ----- |
 | Upload                      | 3 s   |
 | Copy to the network drive   | 3.6 s |
-| Read from the network drive | 6 s   |
+| Read from the network drive | 4.1 s |
 
-Measured with a WiFi signal of -70 dBm. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
+Measured with a WiFi signal of -70 dBm. Small files take about 0.6 s each on macOS, which asks the card some 28 things about every one of them. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
 
 Flash it over USB, outside of the printer: hold BOOT, press and release RST, then release BOOT, and write `marlink-btt-tf-cloud.bin` at address `0x0`. Unplug it and plug it in again, join the WiFi network **marlink-sd**, and choose your own network on the page that opens. The same file is for [updates](#update), at `http://marlink-sd.local/update`. It cannot go back to the previous version by itself after a bad one.
 

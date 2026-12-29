@@ -96,20 +96,23 @@ void properties(Request &request, const std::string &path) {
   card::Entry self;
   std::string error;
   if ((!path.empty() && isLitter(path)) || !find(path, self, error)) return missing(request, error);
+  const std::string first = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">" + describe(path, self);
+  constexpr char END[] = "</D:multistatus>";
+  if (!self.folder || request.header("Depth") == "0") return answer(request, "207 Multi-Status", first + END);
+  // A folder goes out while it is read, so nobody knows the size, and the end of the connection is the end of the list.
   std::string text = "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml; charset=utf-8\r\nConnection: close\r\n";
   text += HEADERS;
-  text += "\r\n<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">" + describe(path, self);
+  text += "\r\n" + first;
   const auto send = [&](size_t from) {
     if (text.size() < from) return;
     request.client.write(text.data(), text.size());
     text.clear();
   };
-  if (self.folder && request.header("Depth") != "0")
-    card::list(path, [&](const card::Entry &entry) {
-      text += describe(path.empty() ? entry.name : path + "/" + entry.name, entry);
-      send(1000);
-    });
-  text += "</D:multistatus>";
+  card::list(path, [&](const card::Entry &entry) {
+    text += describe(path.empty() ? entry.name : path + "/" + entry.name, entry);
+    send(1000);
+  });
+  text += END;
   send(0);
 }
 
@@ -126,6 +129,10 @@ bool serve(Request &request, const std::function<std::string(const std::string &
   const std::string &method = request.method;
   std::string path;
   const bool onCard = toPath(request.path, path);
+  if (method != "PUT") {  // which properties, or what kind of lock: the answer is always the same
+    char rest[256];
+    request.drain(rest, sizeof rest);
+  }
   if (method == "OPTIONS") return answer(request, "200 OK"), false;
   if (!onCard) return answer(request, "404 Not Found"), false;
   if (foreign(request)) return answer(request, "403 Forbidden"), false;
@@ -142,7 +149,7 @@ bool serve(Request &request, const std::function<std::string(const std::string &
     else if (method == "GET")
       get(path);
     else
-      request.client.printf("HTTP/1.1 200 OK\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", entry.size);
+      request.client.printf("HTTP/1.1 200 OK\r\nContent-Length: %u\r\n%s\r\n", entry.size, request.connection());
     return false;
   }
   // There is nothing to lock: one request is served at a time. But macOS and Windows only write to a drive with locks.

@@ -1,6 +1,7 @@
 // Marlink for WiFi SD cards with an ESP8266, such as the BTT TF Cloud: they go into the printer's SD slot, and have no
 // connection to Marlin. So this takes files, and nothing else: from the dashboard, slicers, and as a network drive.
 #include <algorithm>
+#include <optional>
 
 #include "../../Configuration.h"
 #include "../../core/generated/protocol.hpp"
@@ -186,16 +187,19 @@ void upload(Request &request) {
 }
 
 void sendFile(Request &request, const std::string &path) {
-  bool started = false;
+  uint32_t left = 0;
+  std::optional<SendAhead> ahead;
   const std::string error = card::read(path, buffer, sizeof buffer, [&](const uint8_t *data, size_t size, uint32_t total) {
-    if (!std::exchange(started, true)) {
-      sendAhead(request.client);
-      request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nConnection: close\r\n\r\n", total);
+    if (!ahead) {
+      request.client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\n%s\r\n", total, request.connection());
+      ahead.emplace(request.client);
+      left = total;
     }
-    return request.client.write(data, size) == size;
+    left -= size;
+    return ahead->write(data, size);
   });
-  if (!started) request.answer(error.empty() ? "200 OK" : "404 Not Found", "text/plain", error);
-  if (started) sentAll(request.client);
+  if (!ahead) return request.answer(error.empty() ? "200 OK" : "404 Not Found", "text/plain", error);
+  if (left) request.kept = false;  // incomplete: only closing the connection tells the client
 }
 
 bool serve(Request &request) {

@@ -46,21 +46,57 @@ inline void widen(WiFiClient &client, bool wide = true) {
   }
 }
 
-// The other direction, once for a connection: the library sends 2 packets and waits. It has room to keep track of 8.
-inline constexpr uint32_t AHEAD = 6 * TCP_MSS;
-inline void sendAhead(WiFiClient &client) {
-  if (tcp_pcb *pcb = connectionOf(client)) pcb->snd_buf += AHEAD;
-}
-// Before closing it: the library waits for its own number, which would never come back.
-inline void sentAll(WiFiClient &client) {
-  for (const uint32_t since = millis(); millis() - since < 300; delay(1)) {
-    tcp_pcb *pcb = connectionOf(client);
-    if (!pcb) return;
-    if (pcb->snd_buf < TCP_SND_BUF + AHEAD) continue;
-    pcb->snd_buf -= AHEAD;
-    return;
+// The other direction. The library sends 2 packets and waits, and counts at most 8. This has up to 12 on their way, as far as
+// the RAM allows: reading 3.66 MB takes 4.1 s that way, and 5.2 s with 8. With 16 it is no faster (7 reads each).
+class SendAhead {
+  static constexpr uint32_t MOST = 12;
+  WiFiClient &client_;
+
+  static uint32_t onTheirWay(const tcp_pcb *pcb) {
+    uint32_t count = 0;
+    for (const tcp_seg *list : {pcb->unacked, pcb->unsent})
+      for (; list; list = list->next) count++;
+    return count;
   }
-}
+
+ public:
+  explicit SendAhead(WiFiClient &client) : client_(client) {
+    if (tcp_pcb *pcb = connectionOf(client)) pcb->snd_buf += MOST * TCP_MSS;
+  }
+  SendAhead(const SendAhead &) = delete;
+  SendAhead &operator=(const SendAhead &) = delete;
+
+  bool write(const uint8_t *data, size_t size) {
+    for (uint32_t since = millis(); size;) {
+      tcp_pcb *pcb = connectionOf(client_);
+      if (!pcb || millis() - since > PATIENCE_MS) return false;
+      const uint32_t count = onTheirWay(pcb);
+      if (count >= MOST || (count >= 2 && ESP.getFreeHeap() < spare + PACKET_RAM)) {
+        yield();
+        continue;
+      }
+      pcb->snd_queuelen = std::min<uint32_t>(count, 4);  // the library's own count, which would stop it
+      const size_t part = std::min<size_t>(size, TCP_MSS);
+      if (client_.write(data, part) != part) return false;
+      data += part, size -= part;
+      since = millis();
+    }
+    return true;
+  }
+
+  // The library's numbers have to be right again before it goes on with the connection, or closes it.
+  ~SendAhead() {
+    for (const uint32_t since = millis(); millis() - since < PATIENCE_MS; delay(1)) {
+      tcp_pcb *pcb = connectionOf(client_);
+      if (!pcb) return;
+      if (onTheirWay(pcb)) continue;
+      pcb->snd_queuelen = 0;
+      pcb->snd_buf = TCP_SND_BUF;
+      return;
+    }
+    client_.abort();
+  }
+};
 
 // %20 and the like.
 inline std::string decode(std::string_view text) {
@@ -82,6 +118,14 @@ struct Request {
   std::string method, path, query, headers;
   uint32_t left = 0;     // bytes of the body still to come, or of this chunk of it
   bool chunked = false;  // the body comes in chunks, each with its size before it
+  bool reusable = false;  // the client would send its next request over the same connection
+  bool kept = false;      // and it was told that it can
+
+  // For an answer whose size the client knows. Returns the header that says whether the connection stays open.
+  const char *connection() {
+    kept = reusable && !left && !chunked;  // the rest of a body would look like the next request
+    return kept ? "Connection: keep-alive\r\n" : "Connection: close\r\n";
+  }
 
   std::string header(std::string_view name) const {
     for (size_t at = headers.find("\r\n"); at != headers.npos; at = headers.find("\r\n", at + 2)) {
@@ -120,7 +164,7 @@ struct Request {
 
   void answer(const char *status, const char *type, std::string_view body, const char *more = "") {
     std::string head = "HTTP/1.1 " + std::string(status) + "\r\nContent-Type: " + type + "\r\nContent-Length: " +
-                       std::to_string(body.size()) + "\r\nConnection: close\r\n" + more + "\r\n";
+                       std::to_string(body.size()) + "\r\n" + connection() + more + "\r\n";
     client.write(head.data(), head.size());
     std::string piece(std::min<size_t>(body.size(), 1024), '\0');  // not on the stack, which has only 4 KB
     for (size_t at = 0; at < body.size();) {  // from flash, in pieces that RAM can hold

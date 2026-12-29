@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- WiFi SD cards: reading is about 20% faster, and copying many small files to the network drive about 40%.
+- ESP8266: connections stay open for the next request.
+
 ## 0.3.0
 
 - The first setup opens by itself on your phone, and lists the WiFi networks in reach with their signal. With a wrong password it asks again.
