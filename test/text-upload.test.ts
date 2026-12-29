@@ -70,3 +70,22 @@ test("refuses packed files, which only the binary transfer can unpack", async ()
   await t.until(() => t.seen.files);
   expect(await t.core.upload("a.gcode", bytes("\0GCD\x0f\0\x01data"))).toContain("packed");
 });
+
+test("refuses what is not G-code, which would arrive damaged", async () => {
+  const t = plainMarlin();
+  await t.until(() => t.seen.files);
+  for (const name of ["firmware.bin", "part.gcode.gz", "part.bgcode", "gcode"])
+    expect(await t.core.upload(name, bytes("G28"))).toContain("BINARY_FILE_TRANSFER");
+  expect(t.seen.sent.filter((line) => line.includes("M28"))).toEqual([]);
+  for (const name of ["PART.GCO", "part.g"]) {
+    expect(await upload(t, name, bytes("G28"))).toBe("");
+    expect(t.onCard(name)).toBe(saved(["G28"]));
+  }
+});
+
+test("takes other files with the binary transfer", async () => {
+  const t = setUp();
+  const data = Uint8Array.from({ length: 3000 }, (_, i) => i & 0xff);
+  expect(await upload(t, "other.bin", data)).toBe("");
+  expect(t.printer.marlin.contents.get("other.bin")).toEqual(data);
+});
