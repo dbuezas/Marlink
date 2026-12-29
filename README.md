@@ -118,12 +118,12 @@ Flash it over USB, outside of the printer: hold BOOT, press and release RST, the
 
 None of it is required. In `Configuration_adv.h`:
 
-| Option                                                      | What it is good for                                                                                           |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `BINARY_FILE_TRANSFER`                                      | Faster uploads, and files arrive complete. Without it, comments are left out, and the preview image with them |
-| `EMERGENCY_PARSER`                                          | Cancel a print while it heats, and resume one with its head parked                                            |
-| `HOST_ACTION_COMMANDS`, `HOST_PROMPT_SUPPORT`               | Shows when the printer pauses by itself, and what it asks                                                     |
-| `LONG_FILENAME_HOST_SUPPORT`, `LONG_FILENAME_WRITE_SUPPORT` | Files keep their long names                                                                                   |
+| Option                                                      | What it is good for                                                                                                        |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `BINARY_FILE_TRANSFER`                                      | Faster uploads, and files arrive complete. Without it, only G-code can be uploaded, without its comments and preview image |
+| `EMERGENCY_PARSER`                                          | Cancel a print while it heats, and resume one with its head parked                                                         |
+| `HOST_ACTION_COMMANDS`, `HOST_PROMPT_SUPPORT`               | Shows when the printer pauses by itself, and what it asks                                                                  |
+| `LONG_FILENAME_HOST_SUPPORT`, `LONG_FILENAME_WRITE_SUPPORT` | Files keep their long names                                                                                                |
 
 With [my changes to Marlin](#pending), also these. The values are the ones of my printer, a board with less RAM needs smaller ones:
 

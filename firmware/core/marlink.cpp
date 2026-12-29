@@ -26,6 +26,15 @@ std::string_view trim(std::string_view text) {
   return text;
 }
 
+bool isGcode(std::string_view name) {
+  const size_t dot = name.rfind('.');
+  if (dot == name.npos) return false;
+  std::string type(name.substr(dot + 1));
+  for (char &c : type)
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+  return type == "gcode" || type == "gco" || type == "g";
+}
+
 // The text between two marks, or to the end of the line.
 std::string_view between(std::string_view text, std::string_view start, std::string_view end) {
   const size_t at = text.find(start);
@@ -479,6 +488,9 @@ void Marlink::startUpload(std::string_view name, uint32_t size, Packing packing)
   if (uploading() || state_.job.status != State::Job::Status::none) return platform_.uploadEnded("The printer is busy");
   if (packing.compressor && !binaryTransfer_)
     return platform_.uploadEnded("This file is packed. Marlin needs BINARY_FILE_TRANSFER to unpack it");
+  // As text, Marlin saves lines of G-code. A firmware would arrive damaged, and some boards install what they find.
+  if (!binaryTransfer_ && !isGcode(name))
+    return platform_.uploadEnded("Only .gcode, .gco and .g files. Marlin needs BINARY_FILE_TRANSFER for others");
   upload_ = binaryTransfer_ ? static_cast<Upload *>(&binaryUpload_) : &textUpload_;
   request_ = {cardName(name, longNames_), size, packing};
 }
