@@ -176,6 +176,8 @@ void Marlink::onLine(std::string_view line) {
     parseIdentity(line);
   else if (startsWith(line, "Cap:BINARY_FILE_TRANSFER:"))
     binaryTransfer_ = line.back() == '1';
+  else if (startsWith(line, "Cap:AUTOREPORT_TEMP:"))
+    canReport_ = line.back() == '1';
   else if (startsWith(line, "Cap:LFN_WRITE:"))
     longNames_ = line.back() == '1';
   else if (contains(line, "Print time: "))
@@ -310,7 +312,7 @@ void Marlink::forgetPrinter() {
   state_.version = VERSION;
   state_.setup = setup;
   queue_.clear();  // an old "print" must not start when the printer comes back
-  binaryTransfer_ = longNames_ = false;
+  binaryTransfer_ = longNames_ = canReport_ = reporting_ = false;
   printingMs_ = 0;
   speed_ = 0;
   asking_ = {};
@@ -394,6 +396,10 @@ bool Marlink::isQueued(std::string_view gcode) const {
 
 void Marlink::sendNext() {
   if (inFlight_ || uploading() || queue_.empty() || now_ - cancelledAt_ < CANCEL_MS) return;
+  sendFirst();
+}
+
+void Marlink::sendFirst() {
   inFlight_ = true;
   aliveAt_ = now_;
   const Line &line = queue_.front();
@@ -434,6 +440,11 @@ void Marlink::poll() {
     return;
   }
   if (uploading()) {
+    if (reporting_) {  // nothing between the answers of a transfer
+      reporting_ = false;
+      queue_.insert(queue_.begin(), {"M155 S0", true});
+      return sendFirst();
+    }
     if (!upload_->active()) upload_->start(request_->name, request_->packing, now_);
     return upload_->tick(now_);
   }
@@ -442,6 +453,10 @@ void Marlink::poll() {
     if (now_ - identityAt_ < DISCOVERY_TIMEOUT_MS) return;
     identityAt_ = now_;
     send("M115", true);
+  } else if (canReport_ && !reporting_) {
+    // Then Marlin sends the temperatures by itself every 2 s, also during a long G28 or G29. Asking has to wait for its end.
+    reporting_ = true;
+    send("M155 S2", true);
   } else if (now_ - heatersAt_ >= REFRESH_MS)
     send("M105", true);
   else if (!jobKnown_ || now_ - jobAt_ >= REFRESH_MS)

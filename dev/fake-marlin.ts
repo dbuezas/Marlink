@@ -21,6 +21,12 @@ export class FakeMarlin {
   /** HOST_ACTION_COMMANDS: it says when it pauses and goes on. */
   hostActions = true;
   binaryTransfer = true;
+  /** M155 works. */
+  autoReport = true;
+  /** Seconds between reports of the temperatures, 0: none. */
+  reportEvery = 0;
+  #reportedAt = 0;
+  #clock = 0;
   /** Print speed in percent. */
   speed = 100;
   /** The most data in one packet of the binary transfer. */
@@ -253,7 +259,7 @@ export class FakeMarlin {
     } else if (code === "M115")
       out.push(
         "FIRMWARE_NAME:Marlin 2.1.3 (Dec 28 2026 10:00:00) SOURCE_CODE_URL:github.com/MarlinFirmware/Marlin PROTOCOL_VERSION:1.0 MACHINE_TYPE:Fake Printer KINEMATICS:Cartesian EXTRUDER_COUNT:1 UUID:0",
-        "Cap:AUTOREPORT_TEMP:1",
+        `Cap:AUTOREPORT_TEMP:${Number(this.autoReport)}`,
         `Cap:BINARY_FILE_TRANSFER:${Number(this.binaryTransfer)}`,
         "Cap:LFN_WRITE:1",
       );
@@ -305,6 +311,15 @@ export class FakeMarlin {
             () => {},
           );
       }
+    } else if (code === "M155") this.reportEvery = target;
+    else if (code === "G28") {
+      const end = this.#clock + 20;
+      return this.#startWait(
+        () => "echo:busy: processing",
+        2,
+        () => this.#clock >= end,
+        () => this.write("ok\n"),
+      );
     } else if (code === "M25") {
       this.#printing = false;
       if (this.parks) {
@@ -356,6 +371,11 @@ export class FakeMarlin {
   /** Let time pass. */
   advance(seconds: number) {
     this.#deaf -= seconds;
+    this.#clock += seconds;
+    if (this.reportEvery && this.#clock - this.#reportedAt >= this.reportEvery) {
+      this.#reportedAt = this.#clock;
+      this.write(` ${this.#temperatures()}\n`);
+    }
     for (let i = 0; i < 4 && this.#rx.includes("\n"); i++) {
       const end = this.#rx.indexOf("\n") + 1;
       const line = this.#rx.slice(0, end);

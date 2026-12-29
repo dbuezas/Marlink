@@ -76,6 +76,7 @@ class Marlink : private Upload::Port {
   void parseIdentity(std::string_view line);
   void send(std::string_view gcode, bool quiet = false);
   void sendNext();
+  void sendFirst();
   void followPrompt(std::string_view line);
   void askToGoOn(bool waits);
   // Tells Marlin to go on when it waits for the user or for a temperature.
@@ -132,6 +133,7 @@ class Marlink : private Upload::Port {
   uint32_t askedBinaryAt_ = 0;
   // What this Marlin can do, from M115.
   bool binaryTransfer_ = false, longNames_ = false;
+  bool canReport_ = false, reporting_ = false;  // the temperatures, without being asked
 
   // The upload that is wanted, from startUpload() until it ended. It starts once Marlin answered the G-code before it.
   struct UploadRequest {
