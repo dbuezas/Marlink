@@ -36,7 +36,9 @@ export function startCore(
   const responses: ((response: { status: number; body: string }) => void)[] = [];
   const flow = { blocks: 0, over: false };
   let released = Promise.withResolvers<void>();
+  let stopped = false;
   const frame = (type: string, data = "") => {
+    if (stopped) return; // the pretend printer may still answer what came before
     child.stdin.write(`${type}${escape(data)}\n`);
     child.stdin.flush();
   };
@@ -114,7 +116,10 @@ export function startCore(
     client: (message: string) => frame("C", message),
     clientConnected: () => frame("N"),
     tick: (ms: number) => frame("T", String(Math.round(ms))),
-    stop: () => child.kill(),
+    stop() {
+      stopped = true;
+      child.kill();
+    },
     exited: child.exited,
   };
 }
