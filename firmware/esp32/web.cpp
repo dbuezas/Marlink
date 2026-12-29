@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <utility>
 #include <string_view>
 
@@ -285,9 +286,10 @@ static void answerUpload(httpd_req_t *request) {
   if (!error.empty()) {
     // The rest of the file is still on its way. Closing now would make the client miss the answer, so read on until it
     // stops, but not for long.
-    static char rest[1024];
+    constexpr size_t SIZE = 1024;
+    const std::unique_ptr<char[]> rest(new (std::nothrow) char[SIZE]);
     const int64_t end = esp_timer_get_time() + 5'000'000;
-    while (esp_timer_get_time() < end && httpd_req_recv(request, rest, sizeof rest) > 0) {}
+    while (rest && esp_timer_get_time() < end && httpd_req_recv(request, rest.get(), SIZE) > 0) {}
     httpd_sess_trigger_close(server, httpd_req_to_sockfd(request));
   }
   httpd_req_async_handler_complete(request);
@@ -353,7 +355,8 @@ struct Headers {
   std::string end;  // the last bytes, since what I look for may come in two pieces
   bool expects = false;
 };
-static Headers headersOf[LWIP_SOCKET_OFFSET + CONFIG_LWIP_MAX_SOCKETS];
+static Headers allHeaders[CONFIG_LWIP_MAX_SOCKETS];
+static Headers &headersOf(int socket) { return allHeaders[socket - LWIP_SOCKET_OFFSET]; }  // the numbers below are for files
 constexpr size_t PARSER_READS = 128;  // the server reads headers in pieces of this size. File data comes in bigger ones
 
 static int receive(httpd_handle_t, int socket, char *to, size_t size, int flags) {
@@ -361,7 +364,7 @@ static int receive(httpd_handle_t, int socket, char *to, size_t size, int flags)
   if (got < 0) return errno == EAGAIN || errno == EINTR ? HTTPD_SOCK_ERR_TIMEOUT : HTTPD_SOCK_ERR_FAIL;
   if (size > PARSER_READS) return got;
   constexpr std::string_view EXPECTATION = "100-continue", END = "\r\n\r\n", ANSWER = "HTTP/1.1 100 Continue\r\n\r\n";
-  auto &headers = headersOf[socket];
+  auto &headers = headersOf(socket);
   headers.end.append(to, got);
   if (headers.end.find(EXPECTATION) != std::string::npos) headers.expects = true;
   headers.end.erase(0, headers.end.size() - std::min(headers.end.size(), EXPECTATION.size()));
@@ -373,7 +376,7 @@ static int receive(httpd_handle_t, int socket, char *to, size_t size, int flags)
 }
 
 static esp_err_t onOpen(httpd_handle_t server, int socket) {
-  headersOf[socket] = {};
+  headersOf(socket) = {};
   return httpd_sess_set_recv_override(server, socket, receive);
 }
 
