@@ -108,6 +108,7 @@ class Marlink : private Upload::Port {
   Queue<Line> queue_;  // front: the line in flight, if inFlight_
   bool inFlight_ = false;
   bool missedAnswer_ = false;
+  uint32_t uploadedAt_ = uint32_t(-1000);   // when the last upload ended
   uint32_t cancelledAt_ = uint32_t(-1000);  // when M524 was answered
   uint32_t aliveAt_ = 0;  // last sign that Marlin still works on the line in flight
 
