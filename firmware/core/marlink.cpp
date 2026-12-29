@@ -151,13 +151,20 @@ void Marlink::onSerial(std::string_view data) {
 }
 
 void Marlink::onLine(std::string_view line) {
+  // "Error:Heating failed, system stopped! Heater_ID: E0", then "Error:Printer halted. kill() called!"
+  if (startsWith(line, "Error:") && (contains(line, "system stopped!") || contains(line, "kill() called"))) {
+    if (state_.halted.empty()) state_.halted = line.substr(6);
+    endJob(State::Last::Result::failed);
+  }
   if (upload_->active()) return upload_->onLine(line);
   if (askedBinary_ && binaryUpload_.leaveBinary(line)) {
     askedBinary_ = false;  // so this is the right baud rate: ask again who is there
     return;
   }
   if (line == "start") {  // Marlin restarted
+    endJob(State::Last::Result::failed);
     forgetPrinter();
+    state_.halted = "";
     log('<', line);
     return;
   }
@@ -221,7 +228,8 @@ void Marlink::onLine(std::string_view line) {
         status = State::Job::Status::printing;
     }
   } else if (contains(line, "Not SD printing") || contains(line, "Done printing file")) {
-    state_.job = {};
+    // Without "Done", somebody cancelled it at the printer.
+    endJob(contains(line, "Done") ? State::Last::Result::finished : State::Last::Result::cancelled);
     fileAsked_ = false;
     jobKnown_ = true;
     printingMs_ = 0;
@@ -269,7 +277,7 @@ void Marlink::onAcknowledged(const std::string &gcode) {
     state_.job.status = State::Job::Status::printing;
   if (gcode == "M524") {
     cancelledAt_ = now_;
-    state_.job = {};  // Marlin may home now, and answers M27 only after that
+    endJob(State::Last::Result::cancelled);  // Marlin may home now, and answers M27 only after that
   }
   if (startsWith(gcode, "M220 ")) speedAskedAt_ = now_ - REFRESH_MS;
   if (gcode == "M24" || gcode == "M25" || gcode == "M524") jobAt_ = now_ - REFRESH_MS;
@@ -320,6 +328,7 @@ void Marlink::parseFile(std::string_view line) {
 void Marlink::parseIdentity(std::string_view line) {
   state_.firmware = fieldOf(line, "FIRMWARE_NAME:");
   state_.machine = fieldOf(line, "MACHINE_TYPE:");
+  state_.halted = "";
   identified_ = true;
   filesWanted_ = true;
   if (baud_.last != baudRate_) {
@@ -328,9 +337,24 @@ void Marlink::parseIdentity(std::string_view line) {
   }
 }
 
+void Marlink::endJob(State::Last::Result result) {
+  const auto &job = shown().job;  // it knows the name in any case
+  if (job.status == State::Job::Status::printing || job.status == State::Job::Status::paused) {
+    state_.last.file = job.file;
+    state_.last.result = result;
+    state_.last.elapsed = printingMs_ / 1000;
+  }
+  state_.job = {};
+}
+
 void Marlink::forgetPrinter() {
   const auto setup = state_.setup;
+  const auto halted = state_.halted;
+  static State::Last last;  // too big for a small stack
+  last = state_.last;
   state_ = {};
+  state_.halted = halted;
+  state_.last = last;
   state_.version = VERSION;
   state_.setup = setup;
   queue_.clear();  // an old "print" must not start when the printer comes back

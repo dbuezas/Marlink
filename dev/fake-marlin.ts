@@ -56,6 +56,7 @@ export class FakeMarlin {
   disturbText: (text: string) => string = (text) => text;
   /** Seconds in which commands get lost: Marlin empties its queue when a print is cancelled. */
   #deaf = 0;
+  #halted = false;
   #binary = false;
   #sync = 0;
   #open?: { name: string; chunks: Uint8Array[] };
@@ -84,7 +85,7 @@ export class FakeMarlin {
 
   /** A packet of the binary file transfer (Marlin: feature/binary_stream.h). */
   packet(data: Uint8Array) {
-    if (!this.#binary) return;
+    if (!this.#binary || this.#halted) return;
     const disturbed = this.disturb(data);
     if (disturbed === false) return;
     if (disturbed) data = data.with(10, data[10]! ^ 1);
@@ -139,7 +140,7 @@ export class FakeMarlin {
   }
 
   receive(text: string) {
-    if (this.#binary || this.#deaf > 0) return;
+    if (this.#binary || this.#halted || this.#deaf > 0) return;
     text = this.disturbText(text);
     if (!this.rxBuffer) return this.#receiveAll(text);
     // Like the real one: what does not fit is lost.
@@ -230,6 +231,23 @@ export class FakeMarlin {
         this.write("//action:resumed\n");
       },
     });
+  }
+
+  /** A heater does not work: Marlin says why, and then nothing any more until somebody restarts it. */
+  halt() {
+    this.write(
+      "Error:Heating failed, system stopped! Heater_ID: E0\nError:Printer halted. kill() called!\n",
+    );
+    this.#finish();
+    this.#halted = true;
+  }
+
+  restart() {
+    this.#halted = false;
+    this.#wait = undefined;
+    this.reportEvery = 0;
+    this.#finish();
+    this.write("start\n");
   }
 
   /** Somebody answers at the printer: the question just ends, without a word. */
@@ -372,6 +390,7 @@ export class FakeMarlin {
 
   /** Let time pass. */
   advance(seconds: number) {
+    if (this.#halted) return;
     this.#deaf -= seconds;
     this.#clock += seconds;
     if (this.reportEvery && this.#clock - this.#reportedAt >= this.reportEvery) {

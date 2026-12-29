@@ -33,6 +33,7 @@ std::string_view valueOf(std::string_view json, std::string_view key) {
 
 // The names OctoPrint uses, which Home Assistant translates.
 const char *textOf(const State &state) {
+  if (!state.halted.empty()) return "Error";
   if (!state.connected) return "Offline";
   switch (state.job.status) {
     case Status::printing: return "Printing";
@@ -94,6 +95,7 @@ std::string job(const State &state) {
 
 std::string printer(const State &state) {
   const auto status = state.job.status;
+  const bool halted = !state.halted.empty();
   Json json;
   json.open('{');
   json.key("temperature");
@@ -116,11 +118,12 @@ std::string printer(const State &state) {
   add(json, "text", textOf(state));
   json.key("flags");
   json.open('{');
-  add(json, "operational", true);
-  add(json, "ready", status == Status::none);
+  add(json, "operational", !halted);
+  add(json, "ready", !halted && status == Status::none);
+  add(json, "error", halted);
   add(json, "printing", status == Status::printing);
   add(json, "paused", status == Status::paused);
-  for (const auto never : {"pausing", "resuming", "cancelling", "finishing", "error", "closedOrError"}) add(json, never, false);
+  for (const auto never : {"pausing", "resuming", "cancelling", "finishing", "closedOrError"}) add(json, never, false);
   add(json, "sdReady", true);
   json.close('}');
   json.close('}');
@@ -185,7 +188,7 @@ Response octoprint(Marlink &core, std::string_view method, std::string_view path
     if (path == "/api/job") return {200, job(core.shown()), ""};
     if (path == "/api/printer") {
       const State &state = core.shown();
-      if (!state.connected) return {409, R"({"error":"Printer is not operational"})", ""};
+      if (!state.connected && state.halted.empty()) return {409, R"({"error":"Printer is not operational"})", ""};
       return {200, printer(state), ""};
     }
     if (path == "/plugin/appkeys/probe") return {204, "", ""};

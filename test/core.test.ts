@@ -280,6 +280,47 @@ test("a file list with a part missing is not shown", () => {
   expect(join({ files: [file("A")] })).toHaveLength(1);
 });
 
+test("says how the last print ended", async () => {
+  const { core, seen, printer, until } = setUp();
+  await until(() => seen.files);
+  expect(seen.state?.last.result).toBe("none");
+  core.client("print CUBE.GCO"); // 310 KB at 15 KB/s
+  await until(() => seen.state?.last.result === "finished", 60);
+  expect(seen.state?.last.file).toBe("cube.gco");
+  expect(seen.state?.last.elapsed).toBeWithin(17, 25);
+  core.client("print PARTS/BRACK~1.GCO");
+  await until(() => seen.state?.job.done);
+  core.client("cancel");
+  await until(() => seen.state?.last.result === "cancelled", 5);
+  expect(seen.state?.last.file).toBe("Parts/Bracket v3 (x4).gcode");
+  core.client("print BENCHY~1.GCO");
+  await until(() => seen.state?.job.done);
+  printer.marlin.cancelOnScreen();
+  await until(() => seen.state?.last.file.startsWith("Benchy") && job(seen) === "none", 20);
+  expect(seen.state?.last.result).toBe("cancelled");
+});
+
+test("says why the printer stopped, until it is restarted", async () => {
+  const { core, seen, printer, until } = setUp();
+  await until(() => seen.files);
+  core.client("print PARTS/BRACK~1.GCO");
+  await until(() => seen.state?.job.done);
+  printer.marlin.halt();
+  const reason = "Heating failed, system stopped! Heater_ID: E0";
+  await until(() => seen.state?.halted === reason, 2);
+  expect(seen.state?.last.result).toBe("failed");
+  await until(() => !seen.state?.connected, 30);
+  expect(seen.state?.halted).toBe(reason);
+  const { status, body } = await core.octoprint("GET", "/api/printer");
+  expect(status).toBe(200);
+  expect(JSON.parse(body)).toMatchObject({
+    state: { text: "Error", flags: { error: true, operational: false, printing: false } },
+  });
+  printer.marlin.restart();
+  await until(() => seen.state?.connected && !seen.state.halted, 60);
+  expect(seen.state?.last.result).toBe("failed");
+});
+
 test("deletes a file, but not during a print", async () => {
   const { core, seen, printer, until } = setUp();
   await until(() => seen.files);
