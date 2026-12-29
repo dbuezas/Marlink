@@ -92,6 +92,7 @@ class Marlink : private Upload::Port {
   uint32_t nextBaudRate();
   void chooseBaudRate(std::string_view choice);
   void endJob(State::Last::Result result);
+  void parseTimeLeft(std::string_view line);
   void forgetPrinter();
   void onAcknowledged(const std::string &gcode);
   void log(char direction, std::string_view line);
@@ -152,6 +153,7 @@ class Marlink : private Upload::Port {
   // M31 also covers the message on the printer's screen.
   bool jobKnown_ = false;
   uint32_t printingMs_ = 0;
+  uint32_t slicerLeftMs_ = 0;  // what the slicer says, at normal speed. 0: nothing
 
   // The last state sent. Comparing with it is the only change detection.
   uint64_t published_ = 0;  // a hash of the last state sent, which takes 1 KB less than the text

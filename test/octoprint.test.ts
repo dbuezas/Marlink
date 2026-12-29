@@ -52,6 +52,34 @@ test("knows how long a print takes, without counting pauses", async () => {
   expect(progress.printTime).toBe(elapsed);
 });
 
+test("takes the time left from the slicer, and the speed into account", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  const left = () => t.seen.state!.job.left;
+  t.core.client("print BENCHY~1.GCO");
+  await t.until(() => t.seen.state?.job.status === "printing");
+  t.printer.marlin.timeLeft(0, 0); // a slicer that does not say it
+  await expect(t.until(() => left() > 0, 5)).rejects.toThrow();
+  t.printer.marlin.timeLeft(1, 50);
+  await t.until(() => left() > 0, 1);
+  expect(left()).toBeWithin(3000, 3035);
+  const before = left();
+  await expect(t.until(() => false, 20)).rejects.toThrow();
+  expect(left()).toBeWithin(before - 23, before - 17);
+  t.core.client("gcode M220 S200");
+  await t.until(() => t.seen.state?.job.speed === 200, 10);
+  expect(left()).toBeWithin(1450, 1520);
+  t.printer.marlin.timeLeft(99, 0);
+  await t.until(() => left() < 60, 1);
+  expect(left()).toBeGreaterThan(0);
+  expect(t.seen.log.filter((line) => line.includes("M73"))).toEqual([]);
+  t.core.client("cancel");
+  await t.until(() => t.seen.state?.job.status === "none", 5);
+  t.core.client("print BENCHY~1.GCO");
+  await t.until(() => (t.seen.state?.job.elapsed ?? 0) >= 60, 80);
+  expect(left()).toBeWithin(180, 260); // its own guess again
+});
+
 test("asks once for the time of a print that was already running", async () => {
   const t = setUp();
   t.printer.marlin.receive("M23 BENCHY~1.GCO");
