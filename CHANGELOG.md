@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- An update is confirmed within seconds, as soon as the dashboard reaches it. Before, turning the printer off during the first minute brought the previous version back.
+- ESP32: a new version that keeps crashing goes back to the previous one by itself, after 5 crashes in a row.
+- Fixed: deleting several files quickly deleted only the last one.
+
 ## 0.4.0
 
 - Uploads no longer stall when the WiFi loses packets. On my printer the slowest of many 4 MB uploads went from 15 s to 1.3 s. They also survive 15 s without data.
