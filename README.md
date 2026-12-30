@@ -83,21 +83,21 @@ Several lines at once go as a list: `{"commands": ["G28", "M106 S255"]}`. It is 
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
 
-|                                                          |       Time |        Speed |                 |
-| -------------------------------------------------------- | ---------: | -----------: | --------------: |
-| G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |    0.06 MB/s |                 |
-| Binary, serial at 1 Mbaud                                |       50 s |    0.07 MB/s |     1.3x faster |
-| Binary, serial at 8 Mbaud \*                             |      4.7 s |     0.8 MB/s |      14x faster |
-| + G-code delta \*                                        |      1.3 s |     2.8 MB/s |      48x faster |
-| + deflate instead of delta \*                            |      1.3 s |     2.8 MB/s |      48x faster |
-| + delta and deflate \*                                   |     0.85 s |     4.3 MB/s |      75x faster |
-| + SPI instead of serial \*                               | **0.44 s** | **8.3 MB/s** | **145x faster** |
+|                                                          |       Time |         Speed |                 |
+| -------------------------------------------------------- | ---------: | ------------: | --------------: |
+| G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |     0.06 MB/s |                 |
+| Binary, serial at 1 Mbaud                                |       50 s |     0.07 MB/s |     1.3x faster |
+| Binary, serial at 8 Mbaud \*                             |      4.7 s |      0.8 MB/s |      14x faster |
+| + G-code delta \*                                        |      1.3 s |      2.8 MB/s |      48x faster |
+| + deflate instead of delta \*                            |      1.3 s |      2.8 MB/s |      48x faster |
+| + delta and deflate \*                                   |     0.85 s |      4.3 MB/s |      75x faster |
+| + SPI instead of serial \*                               | **0.33 s** | **10.9 MB/s** | **190x faster** |
 
-The speed counts the G-code as it was before the compression. The last line is the median of 24 uploads with Marlink 0.4.0 and a newly sliced 3DBenchy of 3.63 MB. The others are from an earlier version.
+The speed counts the G-code as it was before the compression. The last line is the median of 24 uploads with Marlink 0.4.1, my newest changes to Marlin and a newly sliced 3DBenchy of 3.63 MB. The others are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
-Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer. Over SPI it is the SD card, which takes about 10 MB/s in my printer, or the WiFi when the G-code is not compressed.
+Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer. Over SPI it is the WiFi: Marlin keeps up with it, also while it writes to the SD card.
 
 ## ESP8266 modules (experimental)
 
