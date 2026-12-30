@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "file_list.hpp"
 #include "generated/protocol.hpp"
@@ -146,7 +147,7 @@ class Marlink : private Upload::Port {
   bool ownQuestion_ = false;  // the one in the state is mine, not Marlin's
   uint32_t pausedAt_ = 0;
   bool fileAsked_ = false;
-  std::string removing_;  // the file to delete once Marlin says that it does not print
+  std::vector<std::string> removing_;  // the files to delete once Marlin says that it does not print
   uint32_t speed_ = 0, speedAskedAt_ = 0;  // percent, from M220
   std::string openedFile_;  // the last one Marlin opened, as it calls it
   // The print's time is counted here. Marlin is asked only about a print that was running before I came: its answer to

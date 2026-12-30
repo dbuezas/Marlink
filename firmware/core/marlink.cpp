@@ -237,7 +237,8 @@ void Marlink::onLine(std::string_view line) {
     jobKnown_ = true;
     printingMs_ = 0;
     jobAt_ = now_;
-    if (!removing_.empty() && contains(line, "Not SD printing")) send("M30 " + std::exchange(removing_, {}));
+    if (contains(line, "Not SD printing"))
+      for (const auto &path : std::exchange(removing_, {})) send("M30 " + path);
   } else if (startsWith(line, "File opened: ")) {
     openedFile_ = between(line, "File opened: ", " Size:");
   } else if (startsWith(line, "Current file: ")) {
@@ -589,7 +590,7 @@ void Marlink::remove(std::string_view path) {
   if (std::any_of(queue_.begin(), queue_.end(), [](const Line &line) { return line.text == "M24"; })) return;
   for (FileList::Reader reader(files_); reader.next(file);)  // only what people can see
     if (file.path == path) {
-      removing_ = path;
+      if (std::find(removing_.begin(), removing_.end(), path) == removing_.end()) removing_.emplace_back(path);
       return send("M27", true);
     }
 }
