@@ -26,10 +26,17 @@ bool onTrial() {
          state == ESP_OTA_IMG_PENDING_VERIFY;
 }
 
-void giveUp() {
-  blackbox::add(onTrial() ? "! Back to the previous firmware: nobody reached this one" : "! No WiFi for long");
+static void leave(void *) {
   if (onTrial()) esp_ota_mark_app_invalid_rollback_and_reboot();
   esp_restart();
+}
+
+void giveUp() {
+  blackbox::add(onTrial() ? "! Back to the previous firmware: nobody reached this one" : "! No WiFi for long");
+  // A restart also stops the WiFi, on the stack of the task that asks for it. So that one gets a large stack, which
+  // takes no memory until then. Without memory for it, this task must do.
+  if (xTaskCreate(leave, "leave", 4096, nullptr, 10, nullptr) != pdPASS) leave(nullptr);
+  for (;;) vTaskDelay(portMAX_DELAY);
 }
 
 static void watch(void *) {
