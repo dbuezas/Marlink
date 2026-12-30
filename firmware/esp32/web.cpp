@@ -271,7 +271,7 @@ static std::string receiveUpload(httpd_req_t *request) {
   std::string mark = type.substr(boundary + 9);
   mark = mark.substr(0, mark.find(';'));
   if (mark.size() > 1 && mark.front() == '"') mark = mark.substr(1, mark.size() - 2);
-  const auto form = std::make_unique<marlink::Multipart<decltype(body)>>(body, mark);
+  const auto form = std::make_unique<marlink::Multipart<decltype(body), marlink::Block::MAX_DATA>>(body, mark);
   if (!form->findFile()) return "There is no file in the request";
   return pass(form->filename, request->content_len, form->print, [&form](char *to, size_t size) { return form->read(to, size); });
 }

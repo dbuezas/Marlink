@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -14,11 +15,14 @@ namespace marlink {
 inline constexpr uint32_t UPLOAD_PATIENCE_MS = 15000;
 
 // Source: int(char *to, size_t size), returns the bytes read, 0 at the end, negative for an error.
-template <class Source>
+// BUFFER: also the most that it reads at once.
+template <class Source, size_t BUFFER = 2048>
 class Multipart {
   Source source_;
   const std::string end_;  // what comes after each part: CR LF -- boundary
-  char buffer_[2048];
+  // Looks only at every 40th byte or so: the file has to go through this at full speed.
+  const std::boyer_moore_horspool_searcher<std::string::const_iterator> findEnd_{end_.begin(), end_.end()};
+  char buffer_[BUFFER];
   size_t size_ = 0;
   bool inFile_ = false;
 
@@ -32,6 +36,14 @@ class Multipart {
   void drop(size_t count) {
     memmove(buffer_, buffer_ + count, size_ - count);
     size_ -= count;
+  }
+  // How many of these bytes surely belong to the file: up to the boundary, or to what may be the start of one.
+  size_t sure(std::string_view data) const {
+    const size_t end = std::search(data.begin(), data.end(), findEnd_) - data.begin();
+    if (end < data.size()) return end;
+    size_t at = data.size() - std::min(data.size(), end_.size() - 1);
+    while ((at = data.find('\r', at)) != data.npos && data.substr(at) != std::string_view(end_).substr(0, data.size() - at)) at++;
+    return std::min(at, data.size());
   }
   // Takes the text up to a mark, and the mark. For headers and short fields: they have to fit into the buffer.
   bool take(std::string_view mark, std::string &text) {
@@ -89,23 +101,33 @@ class Multipart {
     if (!inFile_) return 0;
     for (;;) {
       const std::string_view have(buffer_, size_);
-      const size_t end = have.find(end_);
-      if (end == 0) {
+      if (have.substr(0, end_.size()) == end_) {
         inFile_ = false;
         drop(end_.size());
         readFields();
         while (size_ = 0, fill()) {}  // the rest of the body
         return 0;
       }
-      // The last bytes may be the start of the boundary: only pass on what cannot be.
-      const size_t sure = end != have.npos ? end : size_ >= end_.size() ? size_ - end_.size() + 1 : 0;
-      if (sure) {
-        const size_t count = std::min(sure, size);
+      if (const size_t count = std::min(sure(have), size)) {
         memcpy(to, buffer_, count);
         drop(count);
         return int(count);
       }
-      if (!fill()) return -1;
+      // The buffer is empty, or has what may be the start of the boundary.
+      const size_t most = std::min(size, sizeof buffer_);
+      if (size_ >= most) {
+        if (!fill()) return -1;
+        continue;
+      }
+      // Straight to where the data goes: only what is not sure goes through the buffer.
+      memcpy(to, buffer_, size_);
+      const int got = source_(to + size_, most - size_);
+      if (got <= 0) return -1;
+      const std::string_view data(to, size_ + got);
+      const size_t count = sure(data);
+      size_ = data.size() - count;
+      memcpy(buffer_, to + count, size_);
+      if (count) return int(count);
     }
   }
 
