@@ -110,7 +110,7 @@ bool start() {
   esp_err_t error = nvs_flash_init();
   if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
     // Erasing would also lose the settings the previous firmware needs.
-    if (guard::onTrial()) guard::giveUp();
+    if (guard::onTrial()) guard::giveUp("Back to the previous firmware: this one cannot read the settings");
     ESP_ERROR_CHECK(nvs_flash_erase());
     error = nvs_flash_init();
   }

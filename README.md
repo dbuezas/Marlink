@@ -47,7 +47,7 @@ Never power it from the mainboard and USB at the same time. The pins of the ESP3
 - **Home Assistant finds it by itself.** It shows up as an OctoPrint, which Home Assistant already supports, so there is no new integration to install.
 - **Nothing to set up.** It finds the printer and its baud rate. You only tell it your WiFi.
 - **A dashboard with what you need**: temperatures, moving and homing the axes, the heights of the bed, files to print and delete, progress and time left, print speed, pause, resume, cancel, the questions Marlin asks (for example after a filament runout), and a terminal. It says how the last print ended, and why the printer stopped if it did. It is 18 KB, so it opens at once, on the phone too.
-- **Hard to break.** It updates over WiFi, and goes back to the previous version by itself if the new one crashes or cannot be reached.
+- **Hard to break.** It updates over WiFi, and goes back to the previous version by itself if the new one cannot be reached, or crashes 5 times in a row.
 
 ## Print from your slicer
 
