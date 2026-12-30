@@ -165,7 +165,7 @@ static void restart(void *) {
 static esp_err_t update(httpd_req_t *request) {
   if (foreign(request)) return refuse(request, "Not from this page");
   // While this firmware is on trial, the other slot holds the only one known to work.
-  if (guard::onTrial()) return refuse(request, "The last update is not confirmed yet, try again in a minute");
+  if (guard::onTrial()) return refuse(request, "The last update is not confirmed yet, try again in some seconds");
   const esp_partition_t *slot = esp_ota_get_next_update_partition(nullptr);
   if (!slot || !request->content_len || request->content_len > slot->size) return refuse(request, "Wrong size");
   esp_ota_handle_t handle;
