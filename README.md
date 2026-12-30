@@ -46,7 +46,7 @@ Never power it from the mainboard and USB at the same time. The pins of the ESP3
 - **Prints straight from your slicer**, with "Upload and Print". [How to set it up](#print-from-your-slicer).
 - **Home Assistant finds it by itself.** It shows up as an OctoPrint, which Home Assistant already supports, so there is no new integration to install.
 - **Nothing to set up.** It finds the printer and its baud rate. You only tell it your WiFi.
-- **A dashboard with what you need**: temperatures, moving and homing the axes, files, progress and time left, print speed, pause, resume, cancel, the questions Marlin asks (for example after a filament runout), and a terminal. It is 13 KB, so it opens at once, on the phone too.
+- **A dashboard with what you need**: temperatures, moving and homing the axes, the heights of the bed, files to print and delete, progress and time left, print speed, pause, resume, cancel, the questions Marlin asks (for example after a filament runout), and a terminal. It says how the last print ended, and why the printer stopped if it did. It is 18 KB, so it opens at once, on the phone too.
 - **Hard to break.** It updates over WiFi, and goes back to the previous version by itself if the new one crashes or cannot be reached.
 
 ## Print from your slicer
@@ -77,6 +77,8 @@ rest_command:
     payload: '{"command": "{{ gcode }}"}'
 ```
 
+Several lines at once go as a list: `{"commands": ["G28", "M106 S255"]}`. It is the [same as in OctoPrint](https://docs.octoprint.org/en/main/api/printer.html#send-an-arbitrary-command-to-the-printer), so other programs can use it too. The answer only says that Marlink took the lines, not what Marlin replied.
+
 ## How fast
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
@@ -89,13 +91,13 @@ rest_command:
 | + G-code delta \*                                        |      1.3 s |     2.8 MB/s |      48x faster |
 | + deflate instead of delta \*                            |      1.3 s |     2.8 MB/s |      48x faster |
 | + delta and deflate \*                                   |     0.85 s |     4.3 MB/s |      75x faster |
-| + SPI instead of serial \*                               | **0.48 s** | **7.6 MB/s** | **130x faster** |
+| + SPI instead of serial \*                               | **0.44 s** | **8.3 MB/s** | **145x faster** |
 
-The speed counts the G-code as it was before the compression.
+The speed counts the G-code as it was before the compression. The last line is the median of 24 uploads with Marlink 0.4.0 and a newly sliced 3DBenchy of 3.63 MB. The others are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
-Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer.
+Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer. Over SPI it is the SD card, which takes about 10 MB/s in my printer, or the WiFi when the G-code is not compressed.
 
 ## ESP8266 modules (experimental)
 
@@ -135,6 +137,8 @@ None of it is required. In `Configuration_adv.h`:
 | `BINARY_FILE_TRANSFER`                                      | Faster uploads, and files arrive complete. Without it, only G-code can be uploaded, without its comments and preview image |
 | `EMERGENCY_PARSER`                                          | Cancel a print while it heats, and resume one with its head parked                                                         |
 | `HOST_ACTION_COMMANDS`, `HOST_PROMPT_SUPPORT`               | Shows when the printer pauses by itself, and what it asks                                                                  |
+| `AUTO_REPORT_TEMPERATURES`                                  | Temperatures stay live during long commands, such as homing and leveling                                                   |
+| `SET_PROGRESS_MANUALLY`, `SET_REMAINING_TIME`, `M73_REPORT` | The time left comes from the slicer, if it writes `M73` into the file. Without it, Marlink estimates                       |
 | `LONG_FILENAME_HOST_SUPPORT`, `LONG_FILENAME_WRITE_SUPPORT` | Files keep their long names                                                                                                |
 
 With [my changes to Marlin](#pending), also these. The values are the ones of my printer, a board with less RAM needs smaller ones:
@@ -162,7 +166,7 @@ In the dashboard, under **Update**: it looks for a new version and installs it, 
 curl --data-binary @marlink-btt-esp32u-update.bin http://marlink.local/update
 ```
 
-If an ESP32 restarted by itself, or went back to the previous version, `http://marlink.local/before` shows why, and the last lines between Marlink and the printer. It forgets them without power.
+If an ESP32 restarted by itself, or went back to the previous version, `http://marlink.local/before` shows why, and the last lines between Marlink and the printer. It forgets them without power. `http://marlink.local/device` tells the board, how long it has been running, and how much memory is free.
 
 ## Build it yourself
 
@@ -194,7 +198,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 
 - **ESP8266 modules** and the **TF Cloud** in a real printer: tell me if you try one.
 - **More WiFi SD cards**, such as the FYSETC SD-WIFI.
-- **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. Pull requests for deflate and SPI come after them.
+- **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. So are the faster SD card ([#29168](https://github.com/MarlinFirmware/Marlin/pull/29168)) and the data cache ([#29169](https://github.com/MarlinFirmware/Marlin/pull/29169)) of the STM32H7. Pull requests for deflate and SPI come after them.
 - **More mainboards.** SPI and the highest baud rates work on the STM32H7 for now. Other chips can do it too, that part is not written yet.
 
 ## License
