@@ -15,6 +15,7 @@ namespace guard {
 constexpr int64_t SECOND = 1000000;
 constexpr int64_t PROVE_AFTER = 60 * SECOND;       // a firmware on trial must run this long
 constexpr int64_t PROVE_BEFORE = 5 * 60 * SECOND;  // and be reached by this time
+constexpr int64_t SETUP_AFTER = 5 * 60 * SECOND;   // without the network since the start: ask for another one
 constexpr int64_t OFFLINE_LIMIT = 10 * 60 * SECOND;
 
 static std::atomic<bool> reached{false};
@@ -44,7 +45,8 @@ static void watch(void *) {
         esp_ota_mark_app_valid_cancel_rollback();
       else if (now > PROVE_BEFORE)
         giveUp();
-    }
+    } else if (!onlineAt && now > SETUP_AFTER)
+      wifi::restartIntoSetup();
     // Reconnecting did not help for long: start from zero. A print from the SD card does not notice.
     if (now - onlineAt > OFFLINE_LIMIT) giveUp();
   }

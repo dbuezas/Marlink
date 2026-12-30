@@ -26,6 +26,8 @@ You need a printer with Marlin and an SD card, and one of these boards:
 5. Join the WiFi network **marlink** with your phone. The page opens by itself: choose your network and enter its password. If it does not open, go to <http://192.168.4.1>.
 6. Open <http://marlink.local>.
 
+A new router or password? When Marlink cannot find its network for 5 minutes after it starts, or 15 when it was connected before, the WiFi network **marlink** is back, to choose another one. It is open, but only asks for the WiFi: nobody can control the printer there. When your old network returns, Marlink goes back to it by itself.
+
 The serial port must be enabled in Marlin (`SERIAL_PORT`, `SERIAL_PORT_2` or `SERIAL_PORT_3`). Marlink finds its baud rate and remembers it. You can also choose one in the Settings of the dashboard.
 
 Coming from ESP3D with the `min_spiffs` partitions? Skip the USB: install your board's `-update.bin` from ESP3D's own update page. Marlink keeps your WiFi network.

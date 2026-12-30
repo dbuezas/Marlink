@@ -37,7 +37,8 @@ namespace {
 constexpr size_t MAX_HEADERS = 2048, MAX_MESSAGE = 512;
 Version version;
 WiFiServer server(80);
-bool setup = false;                   // there is no network to join yet
+bool setup = false;                   // there is no network to join, so it asks for one over a network of its own
+bool lost = false;                    // because the saved one was not there for a long time: maybe there is a new router
 std::string inReach;                  // then, the networks to choose from, as JSON for the page
 WiFiUDP names;                        // then, every name leads here, so phones open the page by themselves
 uint32_t losses = 0, lossReason = 0;  // of the WiFi connection, and why the last time
@@ -70,16 +71,48 @@ void networkDown() {
   if (netif *station = eagle_lwip_getif(STATION_IF)) netif_set_down(station);
 }
 
+// In memory that survives a restart, but not a power cut: then it is some other number. The first 32 words are for updates.
+constexpr uint32_t SETUP_WANTED = 0x5E709A3D, NEXT_START = 64;
+[[noreturn]] void restartIntoSetup() {
+  uint32_t wanted = SETUP_WANTED;
+  ESP.rtcUserMemoryWrite(NEXT_START, &wanted, sizeof wanted);
+  ESP.restart();
+  for (;;) delay(1);
+}
+bool setupWanted() {
+  uint32_t wanted = 0, none = 0;
+  ESP.rtcUserMemoryRead(NEXT_START, &wanted, sizeof wanted);
+  ESP.rtcUserMemoryWrite(NEXT_START, &none, sizeof none);
+  return wanted == SETUP_WANTED;
+}
+
+// Each try looks on all channels, and meanwhile the phones on this one hear nothing. So seldom while there are any.
+void lookForSaved() {
+  constexpr uint32_t RETRY_MS = 30000, RETRY_WITH_PHONES_MS = 300000;
+  static uint32_t triedAt = 0;
+  if (WiFi.status() == WL_CONNECTED) ESP.restart();  // it is back
+  if (millis() - triedAt < (WiFi.softAPgetStationNum() ? RETRY_WITH_PHONES_MS : RETRY_MS)) return;
+  triedAt = millis();
+  WiFi.reconnect();
+}
+
 // The library connects again by itself, but not always. A board inside a printer has nobody to unplug it.
 void stayOnline() {
-  constexpr uint32_t RETRY_MS = 20000, RESTART_MS = 120000;
+  constexpr uint32_t RETRY_MS = 20000, RESTART_MS = 120000, SETUP_AFTER_MS = 300000;
   static uint32_t onlineAt = 0, triedAt = 0;
+  static bool found = false;  // since the start
   const uint32_t now = millis();
-  if (setup || WiFi.status() == WL_CONNECTED) {
-    onlineAt = triedAt = now;
+  if (setup) {
+    if (lost) lookForSaved();
     return;
   }
-  if (now - onlineAt > RESTART_MS) ESP.restart();
+  if (WiFi.status() == WL_CONNECTED) {
+    onlineAt = triedAt = now;
+    found = true;
+    return;
+  }
+  if (!found && now > SETUP_AFTER_MS) restartIntoSetup();
+  if (found && now - onlineAt > RESTART_MS) ESP.restart();
   if (now - triedAt < RETRY_MS) return;
   triedAt = now;
   networkDown();
@@ -93,6 +126,7 @@ void startWifi() {
   WiFi.setAutoReconnect(true);
   WiFi.persistent(true);
   bool known = WiFi.SSID().length() > 0;
+  lost = setupWanted() && known;
 #ifdef WIFI_NAME
   if (WiFi.SSID() != WIFI_NAME) {
     WiFi.mode(WIFI_STA);
@@ -100,22 +134,23 @@ void startWifi() {
     known = true;
   } else
 #endif
-      if (known) {
+      if (known && !lost) {
     WiFi.mode(WIFI_STA);
     WiFi.begin();
   }
-  if (!known) {
+  if (!known || lost) {
+    if (lost) WiFi.setAutoReconnect(false);  // lookForSaved() does it, less often
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     marlink::Networks networks;
     for (int i = WiFi.scanNetworks() - 1; i >= 0; i--) networks.add(WiFi.SSID(i).c_str(), WiFi.RSSI(i), WiFi.encryptionType(i) != ENC_TYPE_NONE);
     WiFi.scanDelete();
     inReach = networks.json(version.name);
-    WiFi.mode(WIFI_AP);
+    WiFi.mode(lost ? WIFI_AP_STA : WIFI_AP);
     WiFi.softAP(version.name);
     names.begin(53);
   }
-  setup = !known;
+  setup = !known || lost;
 }
 
 // Messages of dashboards are short, so a whole one is there or arrives at once.
@@ -133,7 +168,8 @@ void readDashboard(WiFiClient &client) {
   if (size > MAX_MESSAGE || client.readBytes(mask, 4) != 4 || client.readBytes(text.data(), size) != size || (head[0] & 15) == 8)
     return client.stop();
   for (size_t i = 0; i < size; i++) text[i] ^= mask[i % 4];
-  if ((head[0] & 15) == 1) version.onMessage(text);
+  // Everybody near can join its own network, so there it only takes the WiFi settings.
+  if ((head[0] & 15) == 1 && (!setup || text.compare(0, 5, "wifi ") == 0)) version.onMessage(text);
 }
 
 void openDashboard(Request &request) {
@@ -264,7 +300,7 @@ void serve(WiFiClient client) {
   if (request.method == "POST" && foreign(request))
     request.answer("400 Bad Request", "text/plain", "Not from this page");
   else if (!setup && version.serve(request)) {  // in setup only the WiFi form: the DNS writes into the buffer of an upload
-  } else if (request.method == "POST" && path == "/update")
+  } else if (request.method == "POST" && path == "/update" && !lost)
     update(request);
   else if (request.method == "GET" && path == "/")
     request.answer("200 OK", "text/html", {reinterpret_cast<const char *>(PAGE), sizeof PAGE},
@@ -318,12 +354,14 @@ std::string id() {
 void join(std::string_view name, std::string_view password) {
   const std::string ssid(name), secret(password);
   WiFi.mode(WIFI_AP_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(ssid.c_str(), secret.c_str());
   for (const uint32_t since = millis(); WiFi.status() != WL_CONNECTED && millis() - since < 15000;) delay(50);
   if (WiFi.status() == WL_CONNECTED) {
     WiFi.persistent(true);
     WiFi.begin(ssid.c_str(), secret.c_str());
-  }
+  } else if (lost)
+    restartIntoSetup();  // to ask again at once
   restartWanted = true;
 }
 
