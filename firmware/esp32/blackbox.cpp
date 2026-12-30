@@ -68,7 +68,9 @@ std::string before() {
   const size_t size = sizeof record.ring, have = std::min<size_t>(record.written, size);
   const size_t first = (record.written - have) % size, part = std::min(have, size - first);
   text.reserve(text.size() + have);
+  const size_t lines = text.size();
   text.append(record.ring + first, part).append(record.ring, have - part);
+  if (record.written > size) text.erase(lines, text.find('\n', lines) + 1 - lines);  // the rest of a line that is lost
   return text;
 }
 
