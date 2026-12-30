@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+- Uploads no longer stall when the WiFi loses packets. On my printer the slowest of many 4 MB uploads went from 15 s to 1.3 s. They also survive 15 s without data.
+- The dashboard updates Marlink with one click, or with a file that you choose. This works from this version on, so please install this one by hand.
+- The dashboard shows Marlin's questions with their buttons, the heights of the bed, why the printer stopped, and how the last print ended. It can also delete files from the SD card.
+- The time left comes from the slicer when Marlin reports it, and temperatures stay live during long commands.
+- Home Assistant can send G-code.
+- Fixed: "Upload and print" from Cura only uploaded.
+- Fixed: without the binary file transfer, files that are not G-code arrived damaged. Now they are refused.
+- Fixed: every upload lost a little memory on the ESP32 until the next restart.
+- ESP32: 16 KB more free RAM. After a restart, `/before` tells why it happened and shows the last lines before it.
+- ESP8266, not tested on a real one yet: many files on the SD card no longer use up the RAM, and uploads wait for the first setup.
+
 ## 0.3.1
 
 - WiFi SD cards: reading is about 20% faster, and copying many small files from a Mac to the network drive takes about 40% less time.
