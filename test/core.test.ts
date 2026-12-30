@@ -347,6 +347,19 @@ test("deletes a file, but not during a print", async () => {
   expect(deletions()).toHaveLength(1);
 });
 
+test("deletes several files at once", async () => {
+  const { core, seen, until } = setUp();
+  await until(() => seen.files?.length === 3);
+  core.client("remove CUBE.GCO");
+  core.client("remove PARTS/BRACK~1.GCO");
+  core.client("remove CUBE.GCO"); // a second click
+  await until(() => seen.files?.length === 1, 5);
+  expect(seen.sent.filter((line) => line.startsWith("M30"))).toEqual([
+    "M30 CUBE.GCO",
+    "M30 PARTS/BRACK~1.GCO",
+  ]);
+});
+
 test("reads the files again after one is deleted", async () => {
   const { core, seen, until } = setUp();
   await until(() => seen.files?.length === 3);
