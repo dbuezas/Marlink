@@ -79,6 +79,12 @@ rest_command:
 
 Several lines at once go as a list: `{"commands": ["G28", "M106 S255"]}`. It is the [same as in OctoPrint](https://docs.octoprint.org/en/main/api/printer.html#send-an-arbitrary-command-to-the-printer), so other programs can use it too. The answer only says that Marlink took the lines, not what Marlin replied.
 
+## Only for a network you trust
+
+Marlink has no password. Everybody on your network can use it: move and heat the printer, start and cancel prints, upload and delete files, install another firmware, and connect it to another WiFi. On a [WiFi SD card](#wifi-sd-cards-experimental) they can read, change and delete all files on it. It only refuses uploads and commands that other web sites send through your browser.
+
+So never make it reachable from the internet, for example with a port forwarded in your router. To use it from outside, connect to your home with a VPN. To see the temperatures, and to pause or cancel a print, Home Assistant is enough. In an office or a makerspace, put it on a separate network, together with the computers that may use it.
+
 ## How fast
 
 3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
