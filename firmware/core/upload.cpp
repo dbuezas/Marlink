@@ -35,10 +35,11 @@ struct Checksum {
     static_assert(Block::HEADER + Block::MAX_DATA <= 5802, "the sums would overflow");
     const uint8_t *const end = data + size;
     while (data < end && uintptr_t(data) % 4) high += low += *data++;
-    // Four bytes with one read, which takes the ESP8266 about half the time. Both chips are little endian.
+    // Four bytes with one read: several times faster. Both chips are little endian. Not with memcpy(), which ESP-IDF's
+    // compiler options turn into a call of the function, for every four bytes.
+    using Word [[gnu::may_alias]] = uint32_t;
     for (; end - data >= 4; data += 4) {
-      uint32_t word;
-      memcpy(&word, __builtin_assume_aligned(data, 4), 4);
+      const uint32_t word = *reinterpret_cast<const Word *>(data);
       high += low += word & 0xFF;
       high += low += word >> 8 & 0xFF;
       high += low += word >> 16 & 0xFF;
