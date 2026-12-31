@@ -98,7 +98,7 @@ A 3DBenchy, 3.6 MB of G-code, from the computer to the SD card, measured on my p
 | + G-code delta \*                                        |     0.22 s |     16.8 MB/s |     300x faster |
 | + heatshrink \*                                          | **0.19 s** | **19.6 MB/s** | **350x faster** |
 
-The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 10 to 56 uploads, with the version after Marlink 0.4.1, gcode-compress 0.4 and my newest changes to Marlin. The serial ones are from an earlier version.
+The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 10 to 56 uploads, with Marlink 0.5, gcode-compress 0.4 and my newest changes to Marlin. The serial ones are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
