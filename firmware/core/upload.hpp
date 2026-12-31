@@ -112,7 +112,7 @@ class BinaryUpload : public Upload {
   bool cleaningUp() const { return phase_ >= Phase::drain; }
 
   Phase phase_ = Phase::idle;
-  std::string name_, error_, reason_;  // reason_: Marlin's last "echo:", which explains a failure
+  std::string name_, error_, reason_;  // reason_: why Marlin refused the file, if it said so
   Packing packing_;
   uint32_t now_ = 0, since_ = 0;       // since_: the last progress in this phase
   uint8_t sync_ = 0, tries_ = 0;
