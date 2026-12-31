@@ -95,15 +95,13 @@ So never make it reachable from the internet, for example with a port forwarded 
 | Binary, serial at 1 Mbaud                                |       50 s |     0.07 MB/s |     1.3x faster |
 | Binary, serial at 8 Mbaud \*                             |      4.7 s |      0.8 MB/s |      14x faster |
 | + G-code delta \*                                        |      1.3 s |      2.8 MB/s |      48x faster |
-| + deflate instead of delta \*                            |      1.3 s |      2.8 MB/s |      48x faster |
-| + delta and deflate \*                                   |     0.85 s |      4.3 MB/s |      75x faster |
-| + SPI instead of serial \*                               | **0.33 s** | **10.9 MB/s** | **190x faster** |
+| + heatshrink, and SPI instead of serial \*               | **0.26 s** | **14.2 MB/s** | **250x faster** |
 
-The speed counts the G-code as it was before the compression. The last line is the median of 24 uploads with Marlink 0.4.1, my newest changes to Marlin and a newly sliced 3DBenchy of 3.63 MB. The others are from an earlier version.
+The speed counts the G-code as it was before the compression. The last line is the median of 49 uploads with the version after Marlink 0.4.1, my newest changes to Marlin and a newly sliced 3DBenchy of 3.63 MB. The others are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
-Delta and deflate are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 6.2 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer. Over SPI it is the WiFi: Marlin keeps up with it, also while it writes to the SD card.
+Delta and heatshrink are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 5 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer. Over SPI it is the WiFi: Marlin keeps up with it, also while it writes to the SD card.
 
 ## ESP8266 modules (experimental)
 
@@ -156,8 +154,7 @@ With [my changes to Marlin](#pending), also these. The values are the ones of my
 | `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                                   |
 | `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                                            |
 | `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                                                        |
-| `BINARY_FILE_TRANSFER_DEFLATE_WINDOW 15`        | Takes deflate from gcode-compress. Needs 44 KB of RAM                                         |
-| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | The alternative to deflate for boards with less RAM                                           |
+| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | Takes heatshrink from gcode-compress. Needs 8 KB of RAM                                       |
 | `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                              |
 | `SDIO_CLOCK 50000000`                           | Faster writes to the card on an STM32H7: 0.08 s less for this 3DBenchy. Needs a card that can |
 | `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: 0.1 s less work for this 3DBenchy    |
@@ -204,7 +201,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
 
 - **ESP8266 modules** and the **TF Cloud** in a real printer: tell me if you try one.
 - **More WiFi SD cards**, such as the FYSETC SD-WIFI.
-- **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. So are the faster SD card ([#29168](https://github.com/MarlinFirmware/Marlin/pull/29168)) and the data cache ([#29169](https://github.com/MarlinFirmware/Marlin/pull/29169)) of the STM32H7. Pull requests for deflate and SPI come after them.
+- **My changes to Marlin.** Big packets and G-code delta are in [#29171](https://github.com/MarlinFirmware/Marlin/pull/29171), and high baud rates in [#29167](https://github.com/MarlinFirmware/Marlin/pull/29167), both waiting to be merged. So are the faster SD card ([#29168](https://github.com/MarlinFirmware/Marlin/pull/29168)) and the data cache ([#29169](https://github.com/MarlinFirmware/Marlin/pull/29169)) of the STM32H7. The pull request for SPI comes after them.
 - **More mainboards.** SPI and the highest baud rates work on the STM32H7 for now. Other chips can do it too, that part is not written yet.
 
 ## License
