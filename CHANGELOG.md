@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- ESP32: uploads from slicers are about 25% faster. On my printer, 12 MB of G-code went from 3.8 s to 2.9 s, and from 0.98 s to 0.75 s with the G-code delta.
+- ESP32: files that are not compressed upload another 7% faster, because the module answers the computer with fewer packets. A lost packet no longer makes the computer repeat the ones after it.
+- Fixed: a compressed file that Marlin cannot unpack arrived on the SD card as garbage, and counted as uploaded. Now it is refused.
+
 ## 0.4.1
 
 - An update is confirmed within seconds, as soon as the dashboard reaches it. Before, turning the printer off during the first minute brought the previous version back.
