@@ -108,6 +108,7 @@ class BinaryUpload : public Upload {
   void resendWindow();
   void onDataLine(std::string_view line);
   void releaseAll();
+  bool canUnpack(std::string_view answer);
   bool cleaningUp() const { return phase_ >= Phase::drain; }
 
   Phase phase_ = Phase::idle;
@@ -117,6 +118,7 @@ class BinaryUpload : public Upload {
   uint8_t sync_ = 0, tries_ = 0;
   size_t blockSize_ = 0;
   bool acked_ = false, answered_ = false, finished_ = false;
+  bool marlinChecks_ = false;  // Marlin refuses a packed file that it cannot unpack
   // Marlin said that it has the file open. Only then it may be told to abort: Marlin deletes the file it selected last,
   // and without an open transfer that is some other file of the user.
   bool opened_ = false;
