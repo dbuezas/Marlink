@@ -1,6 +1,6 @@
 # Marlink
 
-**WiFi uploads to Marlin through an ESP32: a 3DBenchy in under half a second.**
+**WiFi uploads to Marlin through an ESP32: a 3DBenchy in 0.2 seconds.**
 
 Firmware for the ESP32 that connects your [Marlin](https://marlinfw.org) 3D printer to WiFi, with a small dashboard, printing straight from your slicer, and Home Assistant. [How fast yours can be](#how-fast) depends on its connection and its Marlin.
 
@@ -87,21 +87,28 @@ So never make it reachable from the internet, for example with a port forwarded 
 
 ## How fast
 
-3DBenchy, 3.66 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
+A 3DBenchy, 3.6 MB of G-code, from the computer to the SD card, measured on my printer (BTT SKR 3, ESP32U module):
 
 |                                                          |       Time |         Speed |                 |
 | -------------------------------------------------------- | ---------: | ------------: | --------------: |
 | G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |     0.06 MB/s |                 |
 | Binary, serial at 1 Mbaud                                |       50 s |     0.07 MB/s |     1.3x faster |
 | Binary, serial at 8 Mbaud \*                             |      4.7 s |      0.8 MB/s |      14x faster |
-| + G-code delta \*                                        |      1.3 s |      2.8 MB/s |      48x faster |
-| + heatshrink, and SPI instead of serial \*               | **0.26 s** | **14.2 MB/s** | **250x faster** |
+| Binary, SPI \*                                           |     0.82 s |      4.4 MB/s |      75x faster |
+| + G-code delta \*                                        |     0.23 s |     16.0 MB/s |     280x faster |
+| + heatshrink \*                                          | **0.21 s** | **17.3 MB/s** | **300x faster** |
 
-The speed counts the G-code as it was before the compression. The last line is the median of 49 uploads with the version after Marlink 0.4.1, my newest changes to Marlin and a newly sliced 3DBenchy of 3.63 MB. The others are from an earlier version.
+The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 19 to 56 uploads, with the version after Marlink 0.4.1, gcode-compress 0.3 and my newest changes to Marlin. The serial ones are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
-Delta and heatshrink are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 5 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself. Over serial the baud rate is the limit, so set the highest one that works on your printer. Over SPI it is the WiFi: Marlin keeps up with it, also while it writes to the SD card.
+Delta and heatshrink are the two steps of [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code about 5 times smaller, right in your slicer. Marlink uses the fastest way your printer offers, by itself.
+
+What the limit is:
+
+- **Over serial, the baud rate.** Set the highest one that works on your printer, and compress: it saves the most there.
+- **Over SPI without compression, the WiFi:** about 4.5 MB/s here.
+- **Over SPI with both steps, the SD card.** A bigger file, 11.5 MB, takes 0.62 s (18.6 MB/s). My card alone takes 19.8 MB/s, and without writing to it the same upload reaches 23.3 MB/s.
 
 ## ESP8266 modules (experimental)
 
@@ -147,17 +154,17 @@ None of it is required. In `Configuration_adv.h`:
 
 With [my changes to Marlin](#pending), also these. The values are the ones of my printer, a board with less RAM needs smaller ones:
 
-| Option                                          | What it is good for                                                                           |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI, the fastest way. Needs the pins connected, as on the BTT SKR 3              |
-| `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3                   |
-| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                                   |
-| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                                            |
-| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress                                                        |
-| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | Takes heatshrink from gcode-compress. Needs 8 KB of RAM                                       |
-| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                              |
-| `SDIO_CLOCK 50000000`                           | Faster writes to the card on an STM32H7: 0.08 s less for this 3DBenchy. Needs a card that can |
-| `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: 0.1 s less work for this 3DBenchy    |
+| Option                                          | What it is good for                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------------------- |
+| `BINARY_FILE_TRANSFER_SPI`                      | Uploads over SPI, the fastest way. Needs the pins connected, as on the BTT SKR 3 |
+| `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3      |
+| `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                      |
+| `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                               |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress 0.3 or later. Needs 1.3 KB of RAM         |
+| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | Takes heatshrink from gcode-compress. Needs 8 KB of RAM                          |
+| `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                 |
+| `SDIO_CLOCK 50000000`                           | Twice the clock for the SD card on an STM32H7. Needs a card that can             |
+| `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: less work for Marlin    |
 
 And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the official Marlin, up to 8000000 with my changes.
 
