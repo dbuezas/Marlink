@@ -108,7 +108,16 @@ What the limit is:
 
 - **Over serial, the baud rate.** Set the highest one that works on your printer, and compress: it saves the most there.
 - **Over SPI without compression, the WiFi:** about 4.5 MB/s here.
-- **Over SPI with both steps, the SD card.** A bigger file, 11.5 MB, takes 0.62 s (18.6 MB/s). My card alone takes 19.8 MB/s, and without writing to it the same upload reaches 23.3 MB/s.
+- **Over SPI with both steps, the SD card.** Without writing to it, the same upload is a third faster.
+
+A big file shows the speed without the start and the end, which count more in a short upload. 50 MB of G-code, over SPI:
+
+|                                       |      Time |         Speed |
+| ------------------------------------- | --------: | ------------: |
+| Without compression                   |    10.7 s |      4.6 MB/s |
+| G-code delta                          |     2.7 s |     18.3 MB/s |
+| G-code delta + heatshrink             | **2.6 s** | **19.0 MB/s** |
+| The same, without writing to the card |     1.9 s |     25.8 MB/s |
 
 ## ESP8266 modules (experimental)
 
