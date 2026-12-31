@@ -456,8 +456,22 @@ test("a refused upload deletes no other file", async () => {
   await t.until(() => t.seen.files);
   const before = t.printer.marlin.files.map((f) => f.name);
   t.printer.marlin.disk = "broken";
-  expect(await upload(t, "new.gcode", gcode(100))).toContain("cannot write the file");
+  expect(await upload(t, "new.gcode", gcode(100))).toBe("The printer cannot write the file");
   expect(t.printer.marlin.files.map((f) => f.name)).toEqual(before);
+});
+
+test("says why Marlin refuses a file, and nothing that is not the reason", async () => {
+  const t = setUp();
+  const { marlin } = t.printer;
+  marlin.disk = "broken";
+  marlin.refusal = "no heatshrink with window 13 and lookahead 5";
+  const file = packed("H", 13, 5, 0);
+  expect(await upload(t, "why.gcode", file)).toBe(
+    "The printer cannot unpack or write the file: no heatshrink with window 13 and lookahead 5",
+  );
+  marlin.disk = "full";
+  expect(await upload(t, "why.gcode", file)).toBe("The printer cannot unpack or write the file");
+  expect(await upload(t, "why.gcode", gcode(9000))).toBe("The printer cannot write the file");
 });
 
 test("replaces what Marlin does not take in a file name", async () => {

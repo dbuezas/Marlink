@@ -39,7 +39,9 @@ export class FakeMarlin {
   packetSize = 4096;
   /** Marlin then acts on M524 at once, and never answers it. */
   emergencyParser = false;
-  disk: "" | "broken" = "";
+  disk: "" | "broken" | "full" = "";
+  /** Why it refuses the files, when the disk is "broken". */
+  refusal = "";
   /** The size of the serial receive buffer, which is emptied a few lines at a time. 0: no limit. */
   rxBuffer = 0;
   mostWaiting = 0;
@@ -129,11 +131,13 @@ export class FakeMarlin {
       this.packing = [payload[1]!, ...payload.subarray(payload.indexOf(0, 2) + 1)];
       if (this.#printing) return this.write("PFT:busy\n");
       this.write(`echo:Now fresh file: ${name}\n`);
-      if (this.disk === "broken") return this.write("PFT:fail\n");
+      if (this.disk === "broken")
+        return this.write(`${this.refusal && `echo:Binary transfer: ${this.refusal}\n`}PFT:fail\n`);
       if (/[|<>^+=?/[\];:,*"\\]/.test(name)) return this.write("PFT:fail\n"); // like Marlin's parsePath()
       this.#open = { name, chunks: [] };
       this.write("PFT:success\n");
-    } else if (type === 0x13) this.#open?.chunks.push(payload);
+    } else if (type === 0x13 && this.disk === "full") this.write("PFT:ioerror\n");
+    else if (type === 0x13) this.#open?.chunks.push(payload);
     else if (type === 0x14) {
       // Marlin deletes the file it selected last, also when no transfer is open. After a listing that is the last one.
       if (!this.#open) this.contents.delete(this.files.pop()?.name ?? "");

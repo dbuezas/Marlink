@@ -269,7 +269,9 @@ bool BinaryUpload::canUnpack(std::string_view answer) {
 }
 
 void BinaryUpload::onLine(std::string_view line) {
-  if (startsWith(line, "echo:") && !startsWith(line, "echo:Now fresh file")) reason_ = line.substr(5);
+  // Only these say why. Marlin prints others during every upload, such as "echo:Switching to Binary Protocol".
+  constexpr std::string_view WHY = "echo:Binary transfer: ";
+  if (startsWith(line, WHY)) reason_ = line.substr(WHY.size());
   if (phase_ == Phase::idle) return;
   if (phase_ == Phase::drain) {
     since_ = now_;
@@ -285,7 +287,8 @@ void BinaryUpload::onLine(std::string_view line) {
     if (phase_ == Phase::close && startsWith(line, "PFT:") && !startsWith(line, "PFT:success"))
       opened_ = false;  // Marlin ended the transfer by itself
     if (startsWith(line, "PFT:fail") || startsWith(line, "PFT:ioerror") || startsWith(line, "PFT:invalid"))
-      return fail(reason_.empty() ? "The printer cannot write the file" : "The printer cannot write the file: " + reason_);
+      return fail(std::string("The printer cannot ") + (packing_.compressor ? "unpack or write" : "write") + " the file" +
+                  (reason_.empty() ? "" : ": " + reason_));
   }
   if (phase_ == Phase::data) return onDataLine(line);
 
