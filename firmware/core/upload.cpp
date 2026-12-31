@@ -175,7 +175,7 @@ void BinaryUpload::sendControl() {
           (packing_.compressor == 'H' ? 1 : 0) | (packing_.delta ? 2 : 0) | (packing_.compressor == 'D' ? 4 : 0);
       memcpy(control_ + Block::HEADER + 2, name_.c_str(), name_.size() + 1);
       size = 2 + name_.size() + 1;
-      if (packing_.compressor && packing_.compressor != 'N') {
+      if (marlinChecks_ && packing_.compressor && packing_.compressor != 'N') {  // an old one refuses more than the name
         control_[Block::HEADER + size++] = packing_.window;
         control_[Block::HEADER + size++] = packing_.lookahead;
       }
@@ -256,6 +256,18 @@ void BinaryUpload::onDataLine(std::string_view line) {
   }
 }
 
+// The answer to QUERY: "PFT:version:0.1.0:compression:heatshrink,8,4". From 0.2 on, Marlin checks by itself what OPEN asks
+// for. Before, it knows only that one kind of heatshrink: it would save anything else as it comes, and say that all went well.
+bool BinaryUpload::canUnpack(std::string_view answer) {
+  constexpr std::string_view OLD = "PFT:version:0.1.", KIND = ":compression:";
+  marlinChecks_ = !startsWith(answer, OLD);
+  if (marlinChecks_ || !packing_.compressor) return true;
+  const size_t at = answer.find(KIND);
+  return packing_.compressor == 'H' && !packing_.delta && at != answer.npos &&
+         answer.substr(at + KIND.size()) ==
+             "heatshrink," + std::to_string(packing_.window) + "," + std::to_string(packing_.lookahead);
+}
+
 void BinaryUpload::onLine(std::string_view line) {
   if (startsWith(line, "echo:") && !startsWith(line, "echo:Now fresh file")) reason_ = line.substr(5);
   if (phase_ == Phase::idle) return;
@@ -289,7 +301,10 @@ void BinaryUpload::onLine(std::string_view line) {
   } else if (const int number = numberAfter(line, "rs"); number >= 0) {
     sync_ = number;
     if (tries_ < CLEANUP_TRIES) sendControl();
-  } else if (startsWith(line, phase_ == Phase::query ? "PFT:version:" : "PFT:success"))
+  } else if (phase_ == Phase::query && startsWith(line, "PFT:version:")) {
+    if (!canUnpack(line)) return fail("This Marlin cannot unpack this file. Upload it as plain G-code");
+    answered_ = true;
+  } else if (phase_ != Phase::query && startsWith(line, "PFT:success"))
     answered_ = true;
 
   const bool wantsAnswer = phase_ == Phase::query || phase_ == Phase::open || phase_ == Phase::close;

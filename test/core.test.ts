@@ -482,10 +482,34 @@ test("uploads files of awkward sizes", async () => {
   }
 });
 
+const packed = (kind: string, ...sizes: number[]) =>
+  Uint8Array.of(0, ...Buffer.from(`GC${kind}`), ...sizes, ...gcode(9000));
+
+test("the official Marlin gets no file that it would save without unpacking it", async () => {
+  const t = setUp();
+  const { marlin } = t.printer;
+  marlin.transfer = "0.1.0:compression:heatshrink,8,4";
+  for (const file of [
+    packed("N", 0, 0, 1),
+    packed("D", 15, 0, 0),
+    packed("D", 15, 0, 1),
+    packed("H", 13, 5, 0),
+    packed("H", 8, 4, 1),
+  ])
+    expect(await upload(t, "packed.gcode", file)).toContain("cannot unpack this file");
+  expect(marlin.contents.size).toBe(0);
+  // What it can read goes on working.
+  expect(await upload(t, "heatshrink.gcode", packed("H", 8, 4, 0))).toBe("");
+  expect(marlin.packing).toEqual([1]);
+  expect(await upload(t, "plain.gcode", gcode(9000))).toBe("");
+  expect(marlin.contents.get("plain.gcode")).toEqual(gcode(9000));
+  marlin.transfer = "0.1.0:compression:none";
+  expect(await upload(t, "none.gcode", packed("H", 8, 4, 0))).toContain("cannot unpack this file");
+  expect(marlin.contents.has("none.gcode")).toBe(false);
+});
+
 test("tells Marlin how a file from gcode-compress is packed", async () => {
   const t = setUp();
-  const packed = (kind: string, ...sizes: number[]) =>
-    Uint8Array.of(0, ...Buffer.from(`GC${kind}`), ...sizes, ...gcode(9000));
   expect(await upload(t, "deflate.gcode", packed("D", 15, 0, 1))).toBe("");
   expect(t.printer.marlin.packing).toEqual([0b110, 15, 0]);
   expect(t.printer.marlin.contents.get("deflate.gcode")).toEqual(gcode(9000));
