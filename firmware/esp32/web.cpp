@@ -14,6 +14,7 @@
 #include "../core/json.hpp"
 #include "../core/multipart.hpp"
 #include "../core/outbox.hpp"
+#include "acks.hpp"
 #include "blackbox.hpp"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
@@ -254,13 +255,17 @@ static std::string pass(const std::string &name, size_t size, const bool &print,
 }
 
 static std::string receiveUpload(httpd_req_t *request) {
-  auto body = [request, left = request->content_len](char *to, size_t size) mutable {
+  FastReceive receive(httpd_req_to_sockfd(request));
+  auto body = [request, &receive, left = request->content_len](char *to, size_t size) mutable {
     if (!left) return 0;
     const int64_t since = esp_timer_get_time();
     int got;
     do got = httpd_req_recv(request, to, std::min(size, left));  // waits for 5 s
     while (got == HTTPD_SOCK_ERR_TIMEOUT && esp_timer_get_time() - since < marlink::UPLOAD_PATIENCE_MS * 1000LL);
-    if (got > 0) left -= got;
+    if (got > 0) {
+      left -= got;
+      receive.read(got);
+    }
     return got ? got : HTTPD_SOCK_ERR_FAIL;  // the client closed the connection too early
   };
   const std::string type = header(request, "Content-Type");
