@@ -607,3 +607,15 @@ test("passes WiFi settings on", async () => {
   expect(seen.wifi).toEqual(["My network", "pass word"]);
   expect(seen.state?.setup).toBe(true);
 });
+
+test("an emergency stop does not wait for an upload that waits", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  t.core.client("gcode G28");
+  await t.until(() => t.seen.sent.at(-1) === "G28");
+  const result = t.core.upload("early.gcode", gcode(9000));
+  t.core.client("gcode M112");
+  expect(await result).toBe("Stopped by M112");
+  await t.core.octoprint("GET", "/api/version");
+  expect(t.seen.sent.at(-1)).toBe("M112");
+});

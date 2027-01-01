@@ -386,10 +386,10 @@ void Marlink::forgetPrinter() {
 
 void Marlink::send(std::string_view gcode, bool quiet) {
   if (isEmergency(gcode)) {
-    if (uploading()) {  // Marlin does not see G-code during a transfer: end it first
-      queue_.insert(queue_.begin() + inFlight_, {std::string(gcode), false});
-      return cancelUpload("Stopped by " + std::string(gcode));
-    }
+    const bool transfer = upload_->active();  // Marlin does not see G-code during one: first it has to end
+    if (transfer) queue_.insert(queue_.begin() + inFlight_, {std::string(gcode), false});
+    if (uploading()) cancelUpload("Stopped by " + std::string(gcode));
+    if (transfer) return;
     log('>', gcode);
     platform_.serialWrite(std::string(gcode) + "\n");
     return;
