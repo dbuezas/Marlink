@@ -33,6 +33,9 @@ inline bool inMainFolder(const std::string &path) { return path.find('/') == pat
 // The name without the characters that FAT does not take.
 std::string allowed(std::string name);
 
+// Whether FAT takes both for the same name: upper and lower case do not matter, also of letters such as ü.
+bool same(const std::string &a, const std::string &b);
+
 struct Entry {
   const char *name;
   uint32_t size;

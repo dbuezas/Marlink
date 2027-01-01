@@ -5,6 +5,8 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <SdFat.h>
+#include <common/FsUtf.h>
+#include <common/upcase.h>
 
 #include <algorithm>
 #include <deque>
@@ -107,16 +109,60 @@ void update(const std::string &path, const Fixed *entry) {
   const std::string name = path.substr(slash + 1);
   for (auto at = known.begin(); at != known.end();) {
     const auto text = at + sizeof(Fixed), end = std::find(text, known.end(), '\0');
-    const std::string other(text, end);
-    if (!strcasecmp(other.c_str(), name.c_str())) {
-      known.erase(at, end + 1);
-      break;
+    if (!same(std::string(text, end), name)) {
+      at = end + 1;
+      continue;
     }
-    at = end + 1;
+    if (entry)
+      std::copy_n(reinterpret_cast<const char *>(entry), sizeof *entry, at);
+    else
+      known.erase(at, end + 1);
+    return;
   }
   if (!entry) return;
   if (name.size() >= MAX_NAME || known.size() >= MAX_KNOWN) return forget();
   remember(*entry, name.c_str());
+}
+
+// Where a folder has the entry of a file, and what it says: the dates, the size, and where the data is.
+struct Place {
+  uint32_t sector = 0, index = 0;
+  DirFat_t entry;
+};
+
+// The library knows the sector, but does not tell.
+bool locate(const std::string &path, Place &place) {
+  const size_t slash = path.find_last_of('/');
+  File32 folder, item;
+  if (!item.open(path.c_str(), O_RDONLY) || !item.dirEntry(&place.entry) ||
+      !folder.open(slash == path.npos ? "/" : path.substr(0, slash).c_str(), O_RDONLY))
+    return false;
+  const uint32_t at = item.dirIndex() * sizeof(DirFat_t);
+  if (!folder.seekSet(at + 1)) return false;
+  place.index = item.dirIndex() % (SECTOR / sizeof(DirFat_t));
+  place.sector = folder.isRootFixed() ? sd.rootDirStart() + at / SECTOR
+                                      : sd.dataStartSector() + (folder.curCluster() - 2) * sd.sectorsPerCluster() +
+                                            at / SECTOR % sd.sectorsPerCluster();
+  return true;
+}
+
+// Writes another content into an entry. The name stays. This is one sector, so after a power cut it is all there or not at all.
+bool change(const Place &place, const DirFat_t &to) {
+  uint8_t *sector = sd.cacheClear();
+  if (!sector || !sd.card()->readSector(place.sector, sector)) return false;
+  DirFat_t &entry = reinterpret_cast<DirFat_t *>(sector)[place.index];
+  if (memcmp(entry.name, place.entry.name, sizeof entry.name)) return false;
+  memcpy(&entry.createTimeMs, &to.createTimeMs, sizeof entry - offsetof(DirFat_t, createTimeMs));
+  return sd.card()->writeSector(place.sector, sector);
+}
+
+// Also what a power cut left behind. That may have lost a part of its data already: then truncate() fails, and remove() still
+// works.
+void removeTemporary() {
+  File32 left;
+  if (!left.open(TEMPORARY, O_RDWR)) return;
+  left.truncate(0);
+  left.remove();
 }
 
 }  // namespace
@@ -152,13 +198,26 @@ std::string allowed(std::string name) {
   return name;
 }
 
+bool same(const std::string &a, const std::string &b) {
+  if (a == b) return true;
+  const char *one = a.c_str(), *other = b.c_str();
+  const auto next = [](const char *&from) {
+    uint32_t c = 0;
+    from = FsUtf::mbToCp(from, from + 4, &c);
+    return c > 0xFFFF ? c : toUpcase(c);
+  };
+  while (*one && *other)
+    if (next(one) != next(other) || !one || !other) return false;
+  return !*one && !*other;
+}
+
 void forget() {
   std::deque<char>().swap(known);
   isKnown = false;
 }
 
 bool knows(const std::string &folder, Entry *self) {
-  if (!isKnown || strcasecmp(folder.c_str(), knownFolder.c_str())) return false;
+  if (!isKnown || !same(folder, knownFolder)) return false;
   if (self) self->date = knownDate, self->time = knownTime;
   return true;
 }
@@ -251,13 +310,26 @@ std::string rename(const std::string &from, const std::string &to) {
   if (!session.error().empty()) return session.error();
   forget();
   constexpr char FAILED[] = "The file could not be renamed";
-  if (from.empty() || to.empty() || !sd.exists(from.c_str())) return "There is no such file";
-  if (!strcasecmp(from.c_str(), to.c_str())) {  // FAT takes this for the same name: it needs a detour
-    sd.remove(TEMPORARY);
-    return sd.rename(from.c_str(), TEMPORARY) && sd.rename(TEMPORARY, to.c_str()) ? "" : FAILED;
+  File32 source, target;
+  if (from.empty() || to.empty() || !source.open(from.c_str(), O_RDONLY)) return "There is no such file";
+  if (from == to) return "";
+  // A folder cannot go into itself: nobody would find it again. The library does not look.
+  for (size_t slash = to.find('/'); source.isDir() && slash != to.npos; slash = to.find('/', slash + 1)) {
+    File32 parent;
+    if (parent.open(to.substr(0, slash).c_str(), O_RDONLY) && parent.firstSector() == source.firstSector()) return FAILED;
   }
-  if (sd.exists(to.c_str()) && !sd.remove(to.c_str())) return FAILED;  // only files: never a folder
-  return sd.rename(from.c_str(), to.c_str()) ? "" : FAILED;
+  if (!target.open(to.c_str(), O_RDONLY)) return sd.rename(from.c_str(), to.c_str()) ? "" : FAILED;
+  if (!same(from, to)) {
+    // A power cut during a rename can leave two names for the same data: then removing one takes the data of both.
+    if (source.firstSector() && source.firstSector() == target.firstSector()) return FAILED;
+    return sd.remove(to.c_str()) && sd.rename(from.c_str(), to.c_str()) ? "" : FAILED;  // only files: never a folder
+  }
+  // The same file in other letters, which FAT takes for the same name: it needs a name in between. One that everybody sees,
+  // because after a power cut the file still has it.
+  std::string between = from;
+  do between.insert(between.find_last_of('/') + 1, "~");
+  while (sd.exists(between.c_str()));
+  return sd.rename(from.c_str(), between.c_str()) && sd.rename(between.c_str(), to.c_str()) ? "" : FAILED;
 }
 
 bool Writer::fail(const char *reason) {
@@ -271,16 +343,17 @@ bool Writer::broken(const char *step) {
 }
 
 bool Writer::open(const std::string &name, uint32_t expected) {
+  file = {};  // after an error it can still be open
   // An empty file takes the name first. Without room for it in the folder (512 entries on FAT16, a long name takes
-  // several), this fails before anything is sent. And finish() cannot fail after it removed the older file.
-  if (!sd.exists(name.c_str())) {
-    if (!file.open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL) || !file.close())
-      return fail("The folder of the SD card is full, or the card does not take this file name");
-    placeholder_ = true;
+  // several), this fails before anything is sent. The same for what cannot be replaced, such as a folder.
+  placeholder_ = !sd.exists(name.c_str());
+  if (!file.open(name.c_str(), O_WRONLY | O_CREAT) || !file.close()) {
+    placeholder_ = false;
+    return fail("The folder of the SD card is full, or the card does not take this file name");
   }
   name_ = name;
   if (expected > SMALL_UPLOAD) forget();
-  sd.remove(TEMPORARY);
+  removeTemporary();
   if (!file.open(TEMPORARY, O_RDWR | O_CREAT | O_TRUNC)) return fail("The SD card cannot be written");
   open_ = true;
   // One piece of the card in a row: then the data goes there in one long write, which is several times faster.
@@ -341,21 +414,32 @@ bool Writer::finish() {
     if (!sd.card()->writeStop()) return broken("stop");
   }
   if (!file.truncate(written_) || !file.sync()) return broken("size");
-  if (!sd.remove(name_.c_str()) || !file.rename(name_.c_str())) return broken("name");
-  open_ = placeholder_ = false;
-  Fixed fixed = {};
-  fixed.size = written_;
-  file.getModifyDateTime(&fixed.date, &fixed.time);
-  if (!file.close()) return broken("close");
+  // The two files swap their data. The new data has no entry for a moment, but never two: then deleting one of them would
+  // also take the data of the other. So the name always has all of the old data or all of the new.
+  Place mine, other;
+  if (!file.close() || !locate(TEMPORARY, mine) || !locate(name_, other)) return broken("name");
+  DirFat_t none = mine.entry;
+  memset(none.firstClusterHigh, 0, sizeof none.firstClusterHigh);
+  memset(none.firstClusterLow, 0, sizeof none.firstClusterLow);
+  memset(none.fileSize, 0, sizeof none.fileSize);
+  if (!change(mine, none) || !change(other, mine.entry)) return broken("swap");
+  placeholder_ = false;
+  change(mine, other.entry);  // the destructor deletes it
+  const Fixed fixed = {written_, getLe16(mine.entry.modifyDate), getLe16(mine.entry.modifyTime), false};
   update(name_, &fixed);
   return true;
 }
 
 Writer::~Writer() {
-  if (open_ || placeholder_) forget();
   if (streaming_) sd.card()->writeStop();
-  if (open_) file.remove();
-  if (placeholder_) sd.remove(name_.c_str());
+  if (open_) {
+    file.close();
+    removeTemporary();
+  }
+  if (placeholder_) {
+    forget();
+    sd.remove(name_.c_str());
+  }
 }
 
 }  // namespace card
