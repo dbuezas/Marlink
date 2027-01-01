@@ -40,6 +40,18 @@ struct List {
 class Json {
   std::string out_;
   bool first_ = true;
+  // The bytes of the UTF-8 character at the start of a text, 0 if there is none.
+  static size_t sizeOfFirst(std::string_view text) {
+    const auto byte = [text](size_t i) { return i < text.size() ? uint8_t(text[i]) : uint8_t(0); };
+    const uint8_t first = byte(0), second = byte(1);
+    const size_t size = first < 0x80 ? 1 : first < 0xC2 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : first < 0xF5 ? 4 : 0;
+    for (size_t i = 1; i < size; i++)
+      if ((byte(i) & 0xC0) != 0x80) return 0;
+    // Numbers that have a shorter form, halves of a pair, and numbers after the last character.
+    const bool wrong = (first == 0xE0 && second < 0xA0) || (first == 0xED && second > 0x9F) || (first == 0xF0 && second < 0x90) ||
+                       (first == 0xF4 && second > 0x8F);
+    return wrong ? 0 : size;
+  }
   void separate() {
     if (!first_) out_ += ',';
     first_ = true;
@@ -59,10 +71,16 @@ class Json {
     value(name);
     out_ += ':';
   }
+  // Browsers close the connection at bytes that are not UTF-8, and noise on the serial port has those: they become "?".
   void value(std::string_view text) {
     out_ += '"';
-    for (const char c : text) {
-      if (c == '"' || c == '\\') {
+    for (size_t size; !text.empty(); text.remove_prefix(size)) {
+      const char c = text[0];
+      size = sizeOfFirst(text);
+      if (!size) {
+        out_ += '?';
+        size = 1;
+      } else if (c == '"' || c == '\\') {
         out_ += '\\';
         out_ += c;
       } else if (uint8_t(c) < 0x20) {
@@ -70,7 +88,7 @@ class Json {
         snprintf(escaped, sizeof escaped, "\\u%04x", c);
         out_ += escaped;
       } else
-        out_ += c;
+        out_ += text.substr(0, size);
     }
     out_ += '"';
     first_ = false;
