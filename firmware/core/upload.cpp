@@ -285,8 +285,8 @@ void BinaryUpload::onLine(std::string_view line) {
   if (startsWith(line, "fe")) return fail("The printer gave the transfer up");
   if (!cleaningUp()) {
     if (startsWith(line, "PFT:busy")) return fail("The printer is busy with its SD card");
-    if (phase_ == Phase::close && startsWith(line, "PFT:") && !startsWith(line, "PFT:success"))
-      opened_ = false;  // Marlin ended the transfer by itself
+    // Marlin ended the transfer by itself. After "PFT:ioerror" it may still have the file open, or saved a part of it.
+    if (phase_ == Phase::close && startsWith(line, "PFT:invalid")) opened_ = false;
     if (startsWith(line, "PFT:fail") || startsWith(line, "PFT:ioerror") || startsWith(line, "PFT:invalid"))
       return fail(std::string("The printer cannot ") + (packing_.compressor ? "unpack or write" : "write") + " the file" +
                   (reason_.empty() ? "" : ": " + reason_));

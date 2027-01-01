@@ -40,6 +40,8 @@ export class FakeMarlin {
   /** Marlin then acts on M524 at once, and never answers it. */
   emergencyParser = false;
   disk: "" | "broken" | "full" = "";
+  /** The write of the last packet fails, and Marlin says so only after it got the one that ends the file. */
+  failsLate = false;
   /** Why it refuses the files, when the disk is "broken". */
   refusal = "";
   /** The size of the serial receive buffer, which is emptied a few lines at a time. 0: no limit. */
@@ -148,7 +150,7 @@ export class FakeMarlin {
       const content = new Uint8Array(Buffer.concat(chunks));
       this.#save(name, content);
       this.#open = undefined;
-      this.write("PFT:success\n");
+      this.write(`${this.failsLate ? "PFT:ioerror\n" : ""}PFT:success\n`);
     }
   }
 

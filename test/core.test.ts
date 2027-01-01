@@ -646,3 +646,10 @@ test("an upload cut by a restart of the printer sends nothing more", async () =>
   t.printer.marlin.disturb = () => undefined;
   expect(await upload(t, "whole.gcode", gcode(5000))).toBe("");
 });
+
+test("an upload whose last write fails leaves no file", async () => {
+  const t = setUp();
+  t.printer.marlin.failsLate = true;
+  expect(await upload(t, "part.gcode", gcode(100))).toBe("The printer cannot write the file");
+  expect(t.printer.marlin.contents.size).toBe(0);
+});
