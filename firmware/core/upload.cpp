@@ -171,14 +171,9 @@ void BinaryUpload::sendControl() {
     case Phase::open:
       type = OPEN;
       control_[Block::HEADER] = 0;      // a real transfer, not a test
-      control_[Block::HEADER + 1] =
-          (packing_.compressor == 'H' ? 1 : 0) | (packing_.delta ? 2 : 0) | (packing_.compressor == 'D' ? 4 : 0);
+      control_[Block::HEADER + 1] = (packing_.compressor == 'H' ? 1 : 0) | (packing_.delta ? 2 : 0);
       memcpy(control_ + Block::HEADER + 2, name_.c_str(), name_.size() + 1);
       size = 2 + name_.size() + 1;
-      if (marlinChecks_ && packing_.compressor && packing_.compressor != 'N') {  // an old one refuses more than the name
-        control_[Block::HEADER + size++] = packing_.window;
-        control_[Block::HEADER + size++] = packing_.lookahead;
-      }
       break;
     case Phase::close: type = CLOSE_FILE; break;
     case Phase::abort: type = ABORT; break;
@@ -256,14 +251,14 @@ void BinaryUpload::onDataLine(std::string_view line) {
   }
 }
 
-// The answer to QUERY: "PFT:version:0.1.0:compression:heatshrink,8,4". From 0.2 on, Marlin checks by itself what OPEN asks
-// for. Before, it knows only that one kind of heatshrink: it would save anything else as it comes, and say that all went well.
-bool BinaryUpload::canUnpack(std::string_view answer) {
+// The answer to QUERY: "PFT:version:0.1.0:compression:heatshrink,8,4". Marlin unpacks that one kind of heatshrink, and G-code
+// delta from 0.2 on. Before 0.2, it would save anything else as it comes, and say that all went well.
+bool BinaryUpload::canUnpack(std::string_view answer) const {
   constexpr std::string_view OLD = "PFT:version:0.1.", KIND = ":compression:";
-  marlinChecks_ = !startsWith(answer, OLD);
-  if (marlinChecks_ || !packing_.compressor) return true;
+  if (!packing_.compressor) return true;
+  if (packing_.delta) return packing_.compressor == 'N' && !startsWith(answer, OLD);
   const size_t at = answer.find(KIND);
-  return packing_.compressor == 'H' && !packing_.delta && at != answer.npos &&
+  return packing_.compressor == 'H' && at != answer.npos &&
          answer.substr(at + KIND.size()) ==
              "heatshrink," + std::to_string(packing_.window) + "," + std::to_string(packing_.lookahead);
 }

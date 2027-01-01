@@ -464,10 +464,10 @@ test("says why Marlin refuses a file, and nothing that is not the reason", async
   const t = setUp();
   const { marlin } = t.printer;
   marlin.disk = "broken";
-  marlin.refusal = "no heatshrink with window 13 and lookahead 5";
-  const file = packed("H", 13, 5, 0);
+  marlin.refusal = "G-code delta needs BINARY_FILE_TRANSFER_GCODE_DELTA";
+  const file = packed("N", 0, 0, 1);
   expect(await upload(t, "why.gcode", file)).toBe(
-    "The printer cannot unpack or write the file: no heatshrink with window 13 and lookahead 5",
+    "The printer cannot unpack or write the file: G-code delta needs BINARY_FILE_TRANSFER_GCODE_DELTA",
   );
   marlin.disk = "full";
   expect(await upload(t, "why.gcode", file)).toBe("The printer cannot unpack or write the file");
@@ -514,7 +514,7 @@ test("the official Marlin gets no file that it would save without unpacking it",
   expect(marlin.contents.size).toBe(0);
   // What it can read goes on working.
   expect(await upload(t, "heatshrink.gcode", packed("H", 8, 4, 0))).toBe("");
-  expect(marlin.packing).toEqual([1]);
+  expect(marlin.packing).toBe(1);
   expect(await upload(t, "plain.gcode", gcode(9000))).toBe("");
   expect(marlin.contents.get("plain.gcode")).toEqual(gcode(9000));
   marlin.transfer = "0.1.0:compression:none";
@@ -524,13 +524,18 @@ test("the official Marlin gets no file that it would save without unpacking it",
 
 test("tells Marlin how a file from gcode-compress is packed", async () => {
   const t = setUp();
-  expect(await upload(t, "deflate.gcode", packed("D", 15, 0, 1))).toBe("");
-  expect(t.printer.marlin.packing).toEqual([0b110, 15, 0]);
-  expect(t.printer.marlin.contents.get("deflate.gcode")).toEqual(gcode(9000));
-  expect(await upload(t, "heatshrink.gcode", packed("H", 13, 5, 0))).toBe("");
-  expect(t.printer.marlin.packing).toEqual([0b001, 13, 5]);
+  const { marlin } = t.printer;
+  expect(await upload(t, "delta.gcode", packed("N", 0, 0, 1))).toBe("");
+  expect(marlin.packing).toBe(2);
+  expect(marlin.contents.get("delta.gcode")).toEqual(gcode(9000));
+  expect(await upload(t, "heatshrink.gcode", packed("H", 8, 4, 0))).toBe("");
+  expect(marlin.packing).toBe(1);
   expect(await upload(t, "plain.gcode", gcode(9000).fill(65, 0, 1))).toBe("");
-  expect(t.printer.marlin.packing).toEqual([0]);
+  expect(marlin.packing).toBe(0);
+  // What no Marlin unpacks.
+  for (const file of [packed("H", 13, 5, 0), packed("H", 8, 4, 1), packed("D", 15, 0, 0)])
+    expect(await upload(t, "other.gcode", file)).toContain("cannot unpack this file");
+  expect(marlin.contents.has("other.gcode")).toBe(false);
 });
 
 test("an upload survives lost and damaged packets", async () => {
