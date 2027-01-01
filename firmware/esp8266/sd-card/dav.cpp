@@ -70,7 +70,7 @@ bool find(const std::string &path, card::Entry &found, std::string &error) {
   const std::string name = path.substr(slash + 1);
   bool any = false;
   error = card::list(slash == path.npos ? "" : path.substr(0, slash), [&](const card::Entry &entry) {
-    if (strcasecmp(entry.name, name.c_str())) return;
+    if (!card::same(entry.name, name)) return;
     found = entry;
     found.name = "";  // the name does not live on
     any = true;
@@ -108,10 +108,11 @@ void properties(Request &request, const std::string &path) {
     request.client.write(text.data(), text.size());
     text.clear();
   };
-  card::list(path, [&](const card::Entry &entry) {
+  error = card::list(path, [&](const card::Entry &entry) {
     text += describe(path.empty() ? entry.name : path + "/" + entry.name, entry);
     send(1000);
   });
+  if (!error.empty()) return missing(request, error);  // it comes before the first entry, so nothing was sent
   text += END;
   send(0);
 }
@@ -145,7 +146,7 @@ bool serve(Request &request, const std::function<std::string(const std::string &
     if (litter || !find(path, entry, error))
       missing(request, error);
     else if (entry.folder)
-      answer(request, "200 OK", method == "GET" ? "Open this address as a network drive" : "");
+      answer(request, "200 OK", "Open this address as a network drive");
     else if (method == "GET")
       get(path);
     else
@@ -187,10 +188,12 @@ bool serve(Request &request, const std::function<std::string(const std::string &
   if (method == "MOVE") {
     std::string to;
     if (!toPath(request.header("Destination"), to) || to.empty()) return answer(request, "400 Bad Request"), false;
-    if (litter) return answer(request, "201 Created"), false;
+    // Nobody kept its data. Only macOS moves such a file to another name of that kind. Others save a file this way and then
+    // give it its real name: they have to know that it is not there.
+    if (litter) return answer(request, isLitter(to) ? "201 Created" : "404 Not Found"), false;
     card::Entry there;
     std::string error;
-    if (request.header("Overwrite") == "F" && strcasecmp(path.c_str(), to.c_str()) && find(to, there, error))
+    if (request.header("Overwrite") == "F" && !card::same(path, to) && find(to, there, error))
       return answer(request, "412 Precondition Failed"), false;
     return answerChange(request, card::rename(path, to), "201 Created") && (card::inMainFolder(path) || card::inMainFolder(to));
   }

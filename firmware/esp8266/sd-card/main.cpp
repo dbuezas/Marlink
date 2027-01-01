@@ -103,13 +103,13 @@ void onMessage(std::string_view text) {
     card::forget();  // somebody wants to see what is really there
     filesWanted = true;
   }
-  if (text.substr(0, 5) == "wifi ") {
+  if (state.setup && text.substr(0, 5) == "wifi ") {
     const size_t line = text.find('\n');
     if (line != text.npos) device::join(text.substr(5, line - 5), text.substr(line + 1));
   }
   if (text.substr(0, 7) == "remove ") {
     const std::string name = cardName(std::string(text.substr(7)));
-    if (!name.empty()) card::remove(name);
+    if (!name.empty() && !card::remove(name).empty()) card::forget();  // then reading the list says why
     filesWanted = true;
   }
 }
@@ -199,7 +199,10 @@ void sendFile(Request &request, const std::string &path) {
     left -= size;
     return ahead->write(data, size);
   });
-  if (!ahead) return request.answer(error.empty() ? "200 OK" : "404 Not Found", "text/plain", error);
+  if (!ahead) {
+    const char *failed = card::printerActive() ? "503 Service Unavailable" : "404 Not Found";
+    return request.answer(error.empty() ? "200 OK" : failed, "text/plain", error);
+  }
   if (left) request.kept = false;  // incomplete: only closing the connection tells the client
 }
 
@@ -215,8 +218,6 @@ bool serve(Request &request) {
     request.drain(buffer, sizeof buffer);
   } else if (request.method == "POST" && (path == "/upload" || path == "/api/files/local"))
     upload(request);
-  else if (get && path == "/download")
-    sendFile(request, cardName(request.value("name")));
   // What slicers ask an OctoPrint before they send it a file.
   else if (get && path == "/api/version")
     json(R"({"api":"0.1","server":"1.10.0","text":"OctoPrint API of Marlink"})");
