@@ -33,7 +33,8 @@ CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
-CONFIG_LWIP_LOCAL_HOSTNAME="marlink"
+# The web server takes them all by default, and during the first setup answerNames() in wifi.cpp needs one.
+CONFIG_LWIP_MAX_SOCKETS=11
 # The printer is on UART 0: nothing else may write there.
 CONFIG_ESP_CONSOLE_NONE=y
 CONFIG_LOG_DEFAULT_LEVEL_NONE=y
