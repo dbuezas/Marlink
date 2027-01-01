@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2
+
+- An emergency stop goes out at once, also while an upload waits.
+- An upload ends at once when the printer restarts. Before, the rest of the file could reach it as G-code.
+- Fixed: an upload whose last write failed left an unfinished file.
+- Fixed: noise on the serial port could break the list of files.
+- ESP32: no update while an upload runs.
+- The WiFi network can only be set during the first setup.
+- The dashboard notices when the board has lost its power.
+- WiFi SD cards: renaming, replacing and deleting files is safe when the power goes away, also with letters such as ü. They say when the printer is using the card.
+
 ## 0.5.1
 
 - For gcode-compress 0.5, which makes files a third smaller than before. It needs my newest changes to Marlin.
