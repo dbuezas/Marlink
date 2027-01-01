@@ -156,7 +156,7 @@ static esp_err_t refuse(httpd_req_t *request, const char *reason) {
 // the case of Home Assistant.
 static void restart(void *) {
   vTaskDelay(pdMS_TO_TICKS(300));
-  httpd_stop(server);
+  httpd_stop(std::exchange(server, nullptr));  // broadcast() must not use it any more
   vTaskDelay(pdMS_TO_TICKS(300));
   esp_restart();
 }
