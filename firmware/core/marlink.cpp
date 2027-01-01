@@ -156,6 +156,8 @@ void Marlink::onLine(std::string_view line) {
     if (state_.halted.empty()) state_.halted = line.substr(6);
     endJob(State::Last::Result::failed);
   }
+  // The line that a restart cut has no end: "ok1start".
+  if (upload_->active() && line.size() > 5 && line.substr(line.size() - 5) == "start") line = "start";
   if (upload_->active() && line != "start") return upload_->onLine(line);
   if (askedBinary_ && binaryUpload_.leaveBinary(line)) {
     askedBinary_ = false;  // so this is the right baud rate: ask again who is there
