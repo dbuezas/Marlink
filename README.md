@@ -94,14 +94,14 @@ A 3DBenchy, 3.6 MB of G-code, from the computer to the SD card, measured on my p
 | G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |     0.06 MB/s |                 |
 | Binary, serial at 1 Mbaud                                |       50 s |     0.07 MB/s |     1.3x faster |
 | Binary, serial at 8 Mbaud \*                             |      4.7 s |      0.8 MB/s |      14x faster |
-| Binary, SPI \*                                           |     0.76 s |      4.8 MB/s |      85x faster |
-| + G-code delta \*                                        | **0.23 s** | **16.0 MB/s** | **280x faster** |
+| Binary, SPI \*                                           |     0.78 s |      4.7 MB/s |      82x faster |
+| + G-code delta \*                                        | **0.19 s** | **19.6 MB/s** | **340x faster** |
 
-The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 19 uploads, with Marlink 0.5, gcode-compress 0.5 and my newest changes to Marlin. The serial ones are from an earlier version.
+The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 7 uploads, with Marlink 0.5, gcode-compress 0.6 and my newest changes to Marlin. The serial ones are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
-G-code delta comes from [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes sliced files about 10 times smaller, right in your slicer: this Benchy becomes 353 KB. Marlink uses the fastest way your printer offers, by itself.
+G-code delta comes from [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes sliced files about 10 times smaller, right in your slicer: this Benchy becomes 335 KB. Marlink uses the fastest way your printer offers, by itself.
 
 What the limit is:
 
@@ -111,10 +111,10 @@ What the limit is:
 
 A big file shows the speed without the start and the end, which count more in a short upload. 50 MB of G-code, over SPI:
 
-|                     |       Time |         Speed |
-| ------------------- | ---------: | ------------: |
-| Without compression |     10.2 s |      4.9 MB/s |
-| G-code delta        | **2.75 s** | **18.1 MB/s** |
+|                     |      Time |         Speed |
+| ------------------- | --------: | ------------: |
+| Without compression |    10.2 s |      4.9 MB/s |
+| G-code delta        | **2.6 s** | **19.0 MB/s** |
 
 ## ESP8266 modules (experimental)
 
@@ -166,7 +166,8 @@ With [my changes to Marlin](#pending), also these. The values are the ones of my
 | `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3      |
 | `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                      |
 | `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                               |
-| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress 0.5 or later. Needs 5.6 KB of RAM         |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress 0.6 or later. Needs 9.6 KB of RAM         |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA_LOW_RAM`      | For little RAM: 1.5 KB. Needs files made with `gcode-compress --low-ram`         |
 | `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                 |
 | `SDIO_CLOCK 50000000`                           | Twice the clock for the SD card on an STM32H7. Needs a card that can             |
 | `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: less work for Marlin    |
