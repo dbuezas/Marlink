@@ -664,3 +664,10 @@ test("noise on the serial port breaks neither the list of files nor the JSON", a
   expect(t.seen.files).toEqual([{ path: "A.GCO", name: "a long name", size: 12 }]);
   expect(t.seen.log.find((line) => line.includes("é"))).toBe(`< x${"é".repeat(255)}?`);
 });
+
+test("takes WiFi settings only during the first setup", async () => {
+  const { core, seen, until } = setUp({ on: false });
+  core.client("wifi My network\npass word");
+  await until(() => seen.state);
+  expect(seen.wifi).toBeUndefined();
+});

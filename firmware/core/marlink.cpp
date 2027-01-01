@@ -629,7 +629,8 @@ void Marlink::onClientMessage(std::string_view message) {
       break;
     case Command::wifi: {
       const size_t end = argument.find('\n');
-      if (end != argument.npos) platform_.setWifi(argument.substr(0, end), argument.substr(end + 1));
+      // Only during the first setup: then a wrong password does no harm, since the own network comes back.
+      if (state_.setup && end != argument.npos) platform_.setWifi(argument.substr(0, end), argument.substr(end + 1));
       break;
     }
     case Command::baud:
