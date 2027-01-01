@@ -145,7 +145,7 @@ void Marlink::onSerial(std::string_view data) {
       const std::string line(trim(partial_));
       partial_.clear();
       if (!line.empty()) onLine(line);
-    } else if (partial_.size() < MAX_LINE)
+    } else if (c && partial_.size() < MAX_LINE)  // noise can look like a 0, which would break the list of files
       partial_ += c;
   }
 }

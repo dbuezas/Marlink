@@ -653,3 +653,14 @@ test("an upload whose last write fails leaves no file", async () => {
   expect(await upload(t, "part.gcode", gcode(100))).toBe("The printer cannot write the file");
   expect(t.printer.marlin.contents.size).toBe(0);
 });
+
+test("noise on the serial port breaks neither the list of files nor the JSON", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  t.core.serial("Begin file list\nA.GCO 12 a long\0 name\nEnd file list\n");
+  // A line that is too long is cut, here in the middle of a character.
+  t.core.serial(`x${"é".repeat(300)}\n`);
+  await t.until(() => t.seen.log.some((line) => line.includes("é")));
+  expect(t.seen.files).toEqual([{ path: "A.GCO", name: "a long name", size: 12 }]);
+  expect(t.seen.log.find((line) => line.includes("é"))).toBe(`< x${"é".repeat(255)}?`);
+});
