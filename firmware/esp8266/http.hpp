@@ -167,6 +167,7 @@ struct Request {
     std::string head = "HTTP/1.1 " + std::string(status) + "\r\nContent-Type: " + type + "\r\nContent-Length: " +
                        std::to_string(body.size()) + "\r\n" + connection() + more + "\r\n";
     client.write(head.data(), head.size());
+    if (method == "HEAD") return;  // a body would look like the next answer
     std::string piece(std::min<size_t>(body.size(), 1024), '\0');  // not on the stack, which has only 4 KB
     for (size_t at = 0; at < body.size();) {  // from flash, in pieces that RAM can hold
       const size_t count = std::min(piece.size(), body.size() - at);

@@ -151,7 +151,10 @@ void openDashboard(Request &request) {
 
 // A new firmware as the request's body. With /update?other also one that is not Marlink.
 void update(Request &request) {
-  const auto refuse = [&](const char *reason) { request.answer("400 Bad Request", "text/plain", reason); };
+  const auto refuse = [&](const char *reason) {
+    request.answer("400 Bad Request", "text/plain", reason);
+    request.drain(buffer, sizeof buffer);
+  };
   if (!Update.begin(request.left)) return refuse("Wrong size, or press RST once after an update over USB");
   bool mine = request.query == "other";
   // The text can start in one piece and end in the next.
@@ -246,6 +249,7 @@ void serve(WiFiClient client) {
     if (text.size() > MAX_HEADERS) return client.stop();
   }
   const size_t space = text.find(' '), end = text.find(' ', space + 1);
+  if (end == text.npos) return client.stop();  // not HTTP
   request.method = text.substr(0, space);
   request.path = text.substr(space + 1, end - space - 1);
   if (const size_t mark = request.path.find('?'); mark != std::string::npos) {
