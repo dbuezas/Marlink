@@ -94,10 +94,10 @@ A 3DBenchy, 3.6 MB of G-code, from the computer to the SD card, measured on my p
 | G-code as text, serial at 1 Mbaud, the maximum of Marlin |       64 s |     0.06 MB/s |                 |
 | Binary, serial at 1 Mbaud                                |       50 s |     0.07 MB/s |     1.3x faster |
 | Binary, serial at 8 Mbaud \*                             |      4.7 s |      0.8 MB/s |      14x faster |
-| Binary, SPI \*                                           |     0.82 s |      4.4 MB/s |      75x faster |
-| + G-code delta \*                                        | **0.21 s** | **17.3 MB/s** | **300x faster** |
+| Binary, SPI \*                                           |     0.76 s |      4.8 MB/s |      85x faster |
+| + G-code delta \*                                        | **0.23 s** | **16.0 MB/s** | **280x faster** |
 
-The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 10 to 56 uploads, with Marlink 0.5, gcode-compress 0.5 and my newest changes to Marlin. The serial ones are from an earlier version.
+The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 19 uploads, with Marlink 0.5, gcode-compress 0.5 and my newest changes to Marlin. The serial ones are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
@@ -106,16 +106,15 @@ G-code delta comes from [gcode-compress](https://github.com/dbuezas/gcode-compre
 What the limit is:
 
 - **Over serial, the baud rate.** Set the highest one that works on your printer, and compress: it saves the most there.
-- **Over SPI without compression, the WiFi:** about 4.5 MB/s here.
-- **Over SPI with G-code delta, the SD card.** Without writing to it, the same upload takes about half the time.
+- **Over SPI without compression, the WiFi:** about 5 MB/s here.
+- **Over SPI with G-code delta, the printer:** it unpacks the file and writes it to the SD card.
 
 A big file shows the speed without the start and the end, which count more in a short upload. 50 MB of G-code, over SPI:
 
-|                                       |      Time |         Speed |
-| ------------------------------------- | --------: | ------------: |
-| Without compression                   |    10.7 s |      4.6 MB/s |
-| G-code delta                          | **2.5 s** | **19.9 MB/s** |
-| The same, without writing to the card |     1.4 s |     35.4 MB/s |
+|                     |       Time |         Speed |
+| ------------------- | ---------: | ------------: |
+| Without compression |     10.2 s |      4.9 MB/s |
+| G-code delta        | **2.75 s** | **18.1 MB/s** |
 
 ## ESP8266 modules (experimental)
 
