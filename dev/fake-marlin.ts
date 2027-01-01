@@ -256,7 +256,8 @@ export class FakeMarlin {
   }
 
   restart() {
-    this.#halted = false;
+    this.#halted = this.#binary = false;
+    this.#open = this.#text = undefined;
     this.#wait = undefined;
     this.reportEvery = 0;
     this.#finish();

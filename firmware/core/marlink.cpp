@@ -156,7 +156,7 @@ void Marlink::onLine(std::string_view line) {
     if (state_.halted.empty()) state_.halted = line.substr(6);
     endJob(State::Last::Result::failed);
   }
-  if (upload_->active()) return upload_->onLine(line);
+  if (upload_->active() && line != "start") return upload_->onLine(line);
   if (askedBinary_ && binaryUpload_.leaveBinary(line)) {
     askedBinary_ = false;  // so this is the right baud rate: ask again who is there
     return;
@@ -166,6 +166,10 @@ void Marlink::onLine(std::string_view line) {
     forgetPrinter();
     state_.halted = "";
     log('<', line);
+    if (upload_->active())
+      upload_->onLine(line);
+    else if (uploading())
+      uploadEnded("The printer restarted");
     return;
   }
   const bool ok = line == "ok" || startsWith(line, "ok ");
