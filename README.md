@@ -81,7 +81,7 @@ Several lines at once go as a list: `{"commands": ["G28", "M106 S255"]}`. It is 
 
 ## Only for a network you trust
 
-Marlink has no password. Everybody on your network can use it: move and heat the printer, start and cancel prints, upload and delete files, and install another firmware. On a [WiFi SD card](#wifi-sd-cards-experimental) they can read, change and delete all files on it. It only refuses uploads and commands that other web sites send through your browser.
+Marlink has no password. Everybody on your network can use it: move and heat the printer, start and cancel prints, upload and delete files, and install another firmware. On a [WiFi SD card](#wifi-sd-cards-experimental) they can read, change and delete all files on it. It only refuses most uploads and commands that other web sites send through your browser.
 
 So never make it reachable from the internet, for example with a port forwarded in your router. To use it from outside, connect to your home with a VPN. To see the temperatures, and to pause or cancel a print, Home Assistant is enough. In an office or a makerspace, put it on a separate network, together with the computers that may use it.
 
