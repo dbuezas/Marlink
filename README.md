@@ -143,7 +143,7 @@ It has no connection to Marlin, so it only handles files: no temperatures, no co
 
 Measured with a WiFi signal of -70 dBm. Small files take about 0.6 s each on macOS, which asks the card some 28 things about every one of them, 0.3 s on Windows and 0.15 s on Linux. The WiFi is the limit, not the SD card. It takes only plain G-code, so turn gcode-compress off.
 
-Flash it over USB, outside of the printer: hold BOOT, press and release RST, then release BOOT, and write `marlink-btt-tf-cloud.bin` at address `0x0`. Unplug it and plug it in again, join the WiFi network **marlink-sd**, and choose your own network on the page that opens. The same file is for [updates](#update), at `http://marlink-sd.local/update`. It cannot go back to the previous version by itself after a bad one.
+Flash it over USB, outside of the printer: hold BOOT, press and release RST, then release BOOT, and write `marlink-btt-tf-cloud.bin` at address `0x0`. Unplug it and plug it in again, join the WiFi network **marlink-sd**, and choose your own network on the page that opens. The same file is for [updates](#update), in the dashboard at <http://marlink-sd.local>. It cannot go back to the previous version by itself after a bad one.
 
 ## Good to have in Marlin
 
@@ -170,7 +170,6 @@ With [my changes to Marlin](#pending), also these. The values are the ones of my
 | `BINARY_FILE_TRANSFER_GCODE_DELTA_LOW_RAM`      | For little RAM: 1.5 KB. Needs files made with `gcode-compress --low-ram`         |
 | `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                 |
 | `SDIO_CLOCK 50000000`                           | Twice the clock for the SD card on an STM32H7. Needs a card that can             |
-| `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: less work for Marlin    |
 
 And in `Configuration.h`, the highest `BAUDRATE` that works: 1000000 with the official Marlin, up to 8000000 with my changes.
 

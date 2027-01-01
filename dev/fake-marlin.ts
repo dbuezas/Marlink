@@ -64,9 +64,9 @@ export class FakeMarlin {
   #backlog: string[] = [];
   /** For tests: what arrives of a text. */
   disturbText: (text: string) => string = (text) => text;
-  /** Seconds in which commands get lost: Marlin empties its queue when a print is cancelled. */
   /** The heights of the bed by row, from the front. Empty: not measured. */
   mesh: (number | undefined)[][] = [];
+  /** Seconds in which commands get lost: Marlin empties its queue when a print is cancelled. */
   #deaf = 0;
   #halted = false;
   #binary = false;
