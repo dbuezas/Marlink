@@ -206,7 +206,8 @@ static void readSerial(marlink::Marlink &core) {
 static void coreTask(void *setup) {
   static marlink::Marlink core(platform, setup != nullptr);
   const QueueSetHandle_t either = xQueueCreateSet(32 + 16);
-  xQueueAddToSet(serialEvents, either);
+  // Only an empty queue can be added, and Marlin may be talking already. readSerial() needs no event for that.
+  while (xQueueAddToSet(serialEvents, either) != pdPASS) xQueueReset(serialEvents);
   xQueueAddToSet(inbox, either);
   for (;;) {
     const auto source = xQueueSelectFromSet(either, pdMS_TO_TICKS(10));
