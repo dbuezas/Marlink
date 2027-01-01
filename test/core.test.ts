@@ -619,3 +619,30 @@ test("an emergency stop does not wait for an upload that waits", async () => {
   await t.core.octoprint("GET", "/api/version");
   expect(t.seen.sent.at(-1)).toBe("M112");
 });
+
+test("an upload cut by a restart of the printer sends nothing more", async () => {
+  const t = setUp();
+  await t.until(() => t.seen.files);
+  let packets = 0;
+  t.printer.marlin.disturb = (packet) => {
+    if (packet[3] === 0x13) packets++;
+    return packet[3] === 0x13 ? false : undefined;
+  };
+  for (const says of ["", "echo:Binary transfer: no packet for 10 s, back to G-code\n"]) {
+    let result: string | undefined;
+    packets = 0;
+    void t.core.upload("cut.gcode", gcode(50_000)).then((error) => (result = error));
+    await t.until(() => packets);
+    const before = t.printer.spiPackets;
+    if (says) t.core.serial(says);
+    else t.printer.marlin.restart();
+    await t.until(() => result !== undefined);
+    expect(result).toBe(says ? "The printer gave the transfer up" : "The printer restarted");
+    expect(t.printer.spiPackets).toBe(before);
+    t.seen.state = undefined;
+    t.printer.marlin.restart();
+    await t.until(() => t.seen.state?.connected);
+  }
+  t.printer.marlin.disturb = () => undefined;
+  expect(await upload(t, "whole.gcode", gcode(5000))).toBe("");
+});

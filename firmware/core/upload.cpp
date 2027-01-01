@@ -268,6 +268,12 @@ void BinaryUpload::onLine(std::string_view line) {
   constexpr std::string_view WHY = "echo:Binary transfer: ";
   if (startsWith(line, WHY)) reason_ = line.substr(WHY.size());
   if (phase_ == Phase::idle) return;
+  // Marlin reads G-code again. It would execute the lines of a file that come now, so send nothing more.
+  const bool restarted = line == "start";
+  if (restarted || startsWith(line, "echo:Binary transfer: no ")) {  // "no packet for 10 s, back to G-code"
+    if (!cleaningUp()) error_ = restarted ? "The printer restarted" : "The printer gave the transfer up";
+    return enter(Phase::idle);
+  }
   if (phase_ == Phase::drain) {
     since_ = now_;
     return;
