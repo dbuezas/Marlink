@@ -161,10 +161,14 @@ static void restart(void *) {
   esp_restart();
 }
 
+// One upload to the printer at a time, in a task of its own, so that the dashboard goes on meanwhile.
+static std::atomic<bool> uploading{false};
+
 // A new firmware as the request's body: curl --data-binary @firmware.bin http://marlink.local/update
 // With /update?other it also takes firmware that is not Marlink, for example to go back to ESP3D.
 static esp_err_t update(httpd_req_t *request) {
   if (foreign(request)) return refuse(request, "Not from this page");
+  if (uploading) return refuse(request, "An upload is running");  // the restart would take the web server away from it
   // While this firmware is on trial, the other slot holds the only one known to work.
   if (guard::onTrial()) return refuse(request, "The last update is not confirmed yet, try again in some seconds");
   const esp_partition_t *slot = esp_ota_get_next_update_partition(nullptr);
@@ -191,6 +195,7 @@ static esp_err_t update(httpd_req_t *request) {
       (strcmp(mine.project_name, theirs.project_name) && !strstr(request->uri, "?other")))
     return refuse(request, "Not a Marlink firmware, or damaged");
   if (esp_ota_set_boot_partition(slot) != ESP_OK) return refuse(request, "Cannot start it");
+  uploading = true;  // none may start any more
   httpd_resp_sendstr(request, "Restarting with the new firmware\n");
   // Another task, because the server's own cannot stop it.
   if (xTaskCreate(restart, "restart", 4096, nullptr, 5, nullptr) != pdPASS) esp_restart();
@@ -198,9 +203,6 @@ static esp_err_t update(httpd_req_t *request) {
 }
 
 // ---- Uploads to the printer ----
-
-// One at a time, in a task of its own, so that the dashboard goes on meanwhile.
-static std::atomic<bool> uploading{false};
 
 static std::string queryValue(httpd_req_t *request, const char *key) {
   std::string query(httpd_req_get_url_query_len(request) + 1, '\0');
