@@ -17,7 +17,7 @@ struct Block {
 };
 
 // How a file from gcode-compress (https://github.com/dbuezas/gcode-compress) is packed. It starts with a header, which
-// G-code never does: 0, "GC", the compressor (N none, H heatshrink, D deflate), its window and lookahead in bits, and
+// G-code never does: 0, "GC", the compressor (N none, H heatshrink), its window and lookahead in bits, and
 // 1 for G-code delta. Marlin unpacks the rest while it writes, or says what it needs to be built with.
 struct Packing {
   static constexpr size_t HEADER = 7;
@@ -108,7 +108,7 @@ class BinaryUpload : public Upload {
   void resendWindow();
   void onDataLine(std::string_view line);
   void releaseAll();
-  bool canUnpack(std::string_view answer);
+  bool canUnpack(std::string_view answer) const;
   bool cleaningUp() const { return phase_ >= Phase::drain; }
 
   Phase phase_ = Phase::idle;
@@ -118,7 +118,6 @@ class BinaryUpload : public Upload {
   uint8_t sync_ = 0, tries_ = 0;
   size_t blockSize_ = 0;
   bool acked_ = false, answered_ = false, finished_ = false;
-  bool marlinChecks_ = false;  // Marlin refuses a packed file that it cannot unpack
   // Marlin said that it has the file open. Only then it may be told to abort: Marlin deletes the file it selected last,
   // and without an open transfer that is some other file of the user.
   bool opened_ = false;

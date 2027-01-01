@@ -14,9 +14,9 @@ export class FakeMarlin {
   /** The contents of the files that were uploaded. */
   readonly contents = new Map<string, Uint8Array>();
   /** The version of the binary transfer, and what it unpacks. The official Marlin has 0.1.0 and heatshrink,8,4. */
-  transfer = "0.2.0:compression:heatshrink,13,5";
-  /** What the last OPEN said about compression: flags, then window and lookahead if given. */
-  packing: number[] = [];
+  transfer = "0.2.0:compression:heatshrink,8,4";
+  /** What the last OPEN said about compression: its flags. */
+  packing = 0;
   /** For tests: return false to lose a packet, or true to damage it. */
   disturb: (packet: Uint8Array) => boolean | undefined = () => undefined;
   /**
@@ -126,9 +126,9 @@ export class FakeMarlin {
     if (type === 0x02) this.#binary = false;
     else if (type === 0x10) this.write(`PFT:version:${this.transfer}\n`);
     else if (type === 0x11) {
-      if (this.transfer.startsWith("0.1.") && payload.at(-1)) return this.write("PFT:fail\n");
+      if (payload.at(-1)) return this.write("PFT:fail\n");
       const name = new TextDecoder().decode(payload.subarray(2, payload.indexOf(0, 2)));
-      this.packing = [payload[1]!, ...payload.subarray(payload.indexOf(0, 2) + 1)];
+      this.packing = payload[1]!;
       if (this.#printing) return this.write("PFT:busy\n");
       this.write(`echo:Now fresh file: ${name}\n`);
       if (this.disk === "broken")
