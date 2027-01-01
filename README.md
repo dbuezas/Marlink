@@ -95,29 +95,27 @@ A 3DBenchy, 3.6 MB of G-code, from the computer to the SD card, measured on my p
 | Binary, serial at 1 Mbaud                                |       50 s |     0.07 MB/s |     1.3x faster |
 | Binary, serial at 8 Mbaud \*                             |      4.7 s |      0.8 MB/s |      14x faster |
 | Binary, SPI \*                                           |     0.82 s |      4.4 MB/s |      75x faster |
-| + G-code delta \*                                        |     0.22 s |     16.8 MB/s |     300x faster |
-| + heatshrink \*                                          | **0.19 s** | **19.6 MB/s** | **350x faster** |
+| + G-code delta \*                                        | **0.21 s** | **17.3 MB/s** | **300x faster** |
 
-The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 10 to 56 uploads, with Marlink 0.5, gcode-compress 0.4 and my newest changes to Marlin. The serial ones are from an earlier version.
+The speed counts the G-code as it was before the compression. The time does not include the compression on the computer. The lines with SPI are the medians of 10 to 56 uploads, with Marlink 0.5, gcode-compress 0.5 and my newest changes to Marlin. The serial ones are from an earlier version.
 
 \* With my changes to Marlin, [on their way](#pending) into the official one. SPI needs the SPI pins of the WiFi module connected to the mainboard, as they are on the BTT SKR 3.
 
-G-code delta comes from [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes the G-code 5 to 8 times smaller, right in your slicer. Heatshrink is an optional second step: a little smaller, for 8 KB of RAM in Marlin. Marlink uses the fastest way your printer offers, by itself.
+G-code delta comes from [gcode-compress](https://github.com/dbuezas/gcode-compress), which makes sliced files about 10 times smaller, right in your slicer: this Benchy becomes 353 KB. Marlink uses the fastest way your printer offers, by itself.
 
 What the limit is:
 
 - **Over serial, the baud rate.** Set the highest one that works on your printer, and compress: it saves the most there.
 - **Over SPI without compression, the WiFi:** about 4.5 MB/s here.
-- **Over SPI with G-code delta, the SD card.** Without writing to it, the same upload is over a third faster.
+- **Over SPI with G-code delta, the SD card.** Without writing to it, the same upload takes about half the time.
 
 A big file shows the speed without the start and the end, which count more in a short upload. 50 MB of G-code, over SPI:
 
 |                                       |      Time |         Speed |
 | ------------------------------------- | --------: | ------------: |
 | Without compression                   |    10.7 s |      4.6 MB/s |
-| G-code delta                          |     2.6 s |     19.2 MB/s |
-| G-code delta + heatshrink             | **2.5 s** | **20.0 MB/s** |
-| The same, without writing to the card |     1.5 s |     32.2 MB/s |
+| G-code delta                          | **2.5 s** | **19.9 MB/s** |
+| The same, without writing to the card |     1.4 s |     35.4 MB/s |
 
 ## ESP8266 modules (experimental)
 
@@ -169,8 +167,7 @@ With [my changes to Marlin](#pending), also these. The values are the ones of my
 | `BINARY_FILE_TRANSFER_SPI_READY_PIN`            | The pin that tells Marlink that SPI is ready. Already set for the BTT SKR 3      |
 | `BINARY_FILE_TRANSFER_PACKET_SIZE 4096`         | Bigger packets, so less waiting for answers                                      |
 | `BINARY_FILE_TRANSFER_SD_BUFFER_SIZE 32768`     | Bigger writes, which the SD card takes much faster                               |
-| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress 0.4 or later. Needs 1.5 KB of RAM         |
-| `BINARY_FILE_TRANSFER_HEATSHRINK_WINDOW 13`     | Takes heatshrink from gcode-compress, if you turn it on. Needs 8 KB of RAM       |
+| `BINARY_FILE_TRANSFER_GCODE_DELTA`              | Takes G-code delta from gcode-compress 0.5 or later. Needs 5.6 KB of RAM         |
 | `RX_BUFFER_SIZE 2048`, `SERIAL_RX_DMA_AT_START` | No lost bytes at high baud rates                                                 |
 | `SDIO_CLOCK 50000000`                           | Twice the clock for the SD card on an STM32H7. Needs a card that can             |
 | `D_CACHE_FLASH_ONLY` (a build flag)             | The data cache of an STM32H7, only for reads from flash: less work for Marlin    |
