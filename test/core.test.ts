@@ -628,7 +628,11 @@ test("an upload cut by a restart of the printer sends nothing more", async () =>
     if (packet[3] === 0x13) packets++;
     return packet[3] === 0x13 ? false : undefined;
   };
-  for (const says of ["", "echo:Binary transfer: no packet for 10 s, back to G-code\n"]) {
+  for (const says of [
+    "",
+    "ok1start\n",
+    "echo:Binary transfer: no packet for 10 s, back to G-code\n",
+  ]) {
     let result: string | undefined;
     packets = 0;
     void t.core.upload("cut.gcode", gcode(50_000)).then((error) => (result = error));
@@ -637,7 +641,9 @@ test("an upload cut by a restart of the printer sends nothing more", async () =>
     if (says) t.core.serial(says);
     else t.printer.marlin.restart();
     await t.until(() => result !== undefined);
-    expect(result).toBe(says ? "The printer gave the transfer up" : "The printer restarted");
+    expect(result).toBe(
+      says.startsWith("echo") ? "The printer gave the transfer up" : "The printer restarted",
+    );
     expect(t.printer.spiPackets).toBe(before);
     t.seen.state = undefined;
     t.printer.marlin.restart();
