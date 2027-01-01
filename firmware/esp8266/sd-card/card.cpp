@@ -156,13 +156,18 @@ bool change(const Place &place, const DirFat_t &to) {
   return sd.card()->writeSector(place.sector, sector);
 }
 
-// Also what a power cut left behind. That may have lost a part of its data already: then truncate() fails, and remove() still
-// works.
-void removeTemporary() {
-  File32 left;
-  if (!left.open(TEMPORARY, O_RDWR)) return;
-  left.truncate(0);
-  left.remove();
+DirFat_t withoutData(DirFat_t entry) {
+  memset(entry.firstClusterHigh, 0, sizeof entry.firstClusterHigh);
+  memset(entry.firstClusterLow, 0, sizeof entry.firstClusterLow);
+  memset(entry.fileSize, 0, sizeof entry.fileSize);
+  return entry;
+}
+
+// The entry lets go of the data before that is free: else, after a power cut, it would lead to the data of the next file.
+bool erase(const std::string &path) {
+  Place place;
+  File32 item;
+  return item.open(path.c_str(), O_RDWR) && locate(path, place) && change(place, withoutData(place.entry)) && item.remove();
 }
 
 }  // namespace
@@ -293,7 +298,7 @@ std::string remove(const std::string &path) {
     return item.rmRfStar() ? "" : "The folder could not be deleted";
   }
   item.close();
-  if (!sd.remove(path.c_str())) return "The file could not be deleted";
+  if (!erase(path)) return "The file could not be deleted";
   update(path, nullptr);
   return "";
 }
@@ -322,7 +327,7 @@ std::string rename(const std::string &from, const std::string &to) {
   if (!same(from, to)) {
     // A power cut during a rename can leave two names for the same data: then removing one takes the data of both.
     if (source.firstSector() && source.firstSector() == target.firstSector()) return FAILED;
-    return sd.remove(to.c_str()) && sd.rename(from.c_str(), to.c_str()) ? "" : FAILED;  // only files: never a folder
+    return erase(to) && sd.rename(from.c_str(), to.c_str()) ? "" : FAILED;  // only files: never a folder
   }
   // The same file in other letters, which FAT takes for the same name: it needs a name in between. One that everybody sees,
   // because after a power cut the file still has it.
@@ -353,7 +358,7 @@ bool Writer::open(const std::string &name, uint32_t expected) {
   }
   name_ = name;
   if (expected > SMALL_UPLOAD) forget();
-  removeTemporary();
+  erase(TEMPORARY);
   if (!file.open(TEMPORARY, O_RDWR | O_CREAT | O_TRUNC)) return fail("The SD card cannot be written");
   open_ = true;
   // One piece of the card in a row: then the data goes there in one long write, which is several times faster.
@@ -418,11 +423,7 @@ bool Writer::finish() {
   // also take the data of the other. So the name always has all of the old data or all of the new.
   Place mine, other;
   if (!file.close() || !locate(TEMPORARY, mine) || !locate(name_, other)) return broken("name");
-  DirFat_t none = mine.entry;
-  memset(none.firstClusterHigh, 0, sizeof none.firstClusterHigh);
-  memset(none.firstClusterLow, 0, sizeof none.firstClusterLow);
-  memset(none.fileSize, 0, sizeof none.fileSize);
-  if (!change(mine, none) || !change(other, mine.entry)) return broken("swap");
+  if (!change(mine, withoutData(mine.entry)) || !change(other, mine.entry)) return broken("swap");
   placeholder_ = false;
   change(mine, other.entry);  // the destructor deletes it
   const Fixed fixed = {written_, getLe16(mine.entry.modifyDate), getLe16(mine.entry.modifyTime), false};
@@ -434,11 +435,11 @@ Writer::~Writer() {
   if (streaming_) sd.card()->writeStop();
   if (open_) {
     file.close();
-    removeTemporary();
+    erase(TEMPORARY);
   }
   if (placeholder_) {
     forget();
-    sd.remove(name_.c_str());
+    erase(name_);
   }
 }
 
