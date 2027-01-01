@@ -94,7 +94,7 @@ void startWifi() {
   WiFi.persistent(true);
   bool known = WiFi.SSID().length() > 0;
 #ifdef WIFI_NAME
-  if (WiFi.SSID() != WIFI_NAME) {
+  if (WiFi.SSID() != WIFI_NAME || WiFi.psk() != WIFI_PASSWORD) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
     known = true;
