@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- For gcode-compress 0.5, which makes files a third smaller than before. It needs my newest changes to Marlin.
+- Fixed: after a refused upload, the reason was sometimes a message of Marlin that had nothing to do with it.
+- Files packed with heatshrink go to Marlin the way the official one expects them.
+
 ## 0.5.0
 
 - ESP32: uploads from slicers are about 25% faster. On my printer, 12 MB of G-code went from 3.8 s to 2.9 s, and from 0.98 s to 0.75 s with the G-code delta.
